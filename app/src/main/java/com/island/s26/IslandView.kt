@@ -98,7 +98,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) {
                 computeRect()
-                o.setRoundRect(rect.left.roundToInt(), 0, rect.right.roundToInt(), rect.bottom.roundToInt(), radius())
+                o.setRoundRect(rect.left.roundToInt(), rect.top.roundToInt(), rect.right.roundToInt(), rect.bottom.roundToInt(), radius())
             }
         }
         spring.precision = 0.001f
@@ -112,11 +112,29 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
     private fun drawH() = curH * (1f + 0.24f * bump)
     private fun radius() = minOf(drawH() / 2f, maxRadius)
 
+    /** Alto de referencia: las píldoras más bajas que esto se centran verticalmente (sobre la cámara). */
+    var baseH = 0f
+        set(v) { if (field != v) { field = v; refresh(); contentView?.let { relayout(it) } } }
+    private fun topFor(h: Float) = ((baseH - h) / 2f).coerceAtLeast(0f)
+
+    private fun relayout(v: View) {
+        val lp = v.layoutParams as? LayoutParams ?: return
+        val t = topFor(lp.height.toFloat()).roundToInt()
+        if (lp.topMargin != t) { lp.topMargin = t; v.layoutParams = lp }
+    }
+
     private fun computeRect() {
         val dw = drawW()
+        val dh = drawH()
         val l = (width - dw) / 2f
-        rect.set(l, 0f, l + dw, drawH())
+        val t = topFor(dh)
+        rect.set(l, t, l + dw, t + dh)
     }
+
+    /** Píldora actual en coordenadas de la ventana (para el efecto succión). */
+    fun pillRect(): RectF { computeRect(); return RectF(rect).apply { offset(translationX, 0f) } }
+    /** Píldora final (a la que va la animación), en coordenadas de la ventana. */
+    fun targetPillRect(): RectF = targetRect().apply { offset(translationX, 0f) }
 
     private fun refresh() { invalidateOutline(); invalidate() }
 
@@ -124,7 +142,8 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
     private fun targetRect(): RectF {
         val sw = if (width > 0) width else resources.displayMetrics.widthPixels
         val l = (sw - w1) / 2f
-        return RectF(l, 0f, l + w1, h1)
+        val t = topFor(h1)
+        return RectF(l, t, l + w1, t + h1)
     }
 
     private var pages = 0
@@ -176,7 +195,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         }
         val v = c.view
         (v.parent as? ViewGroup)?.removeView(v)
-        addView(v, LayoutParams(c.w, c.h, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        addView(v, LayoutParams(c.w, c.h, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = topFor(c.h.toFloat()).roundToInt() })
         contentView = v
         if (instant) return
         v.alpha = 0f
@@ -321,7 +340,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
             downX = ev.x; downY = ev.y; dragging = false
             vt?.recycle(); vt = android.view.VelocityTracker.obtain()
             pivotX = width / 2f
-            pivotY = curH / 2f
+            pivotY = rect.centerY()
             val s = if (curH < context.dp(60)) 0.95f else 0.985f
             animate().scaleX(s).scaleY(s).setDuration(180).setInterpolator(EASE).start()
         }
@@ -403,7 +422,7 @@ class GooView(ctx: Context, private val island: IslandView, private val bubble: 
         if (r <= 0f || island.pillHeight() > r * 2.6f) return
         val x0 = island.pillRight()
         val cx = bubble.translationX + r
-        val cy = r
+        val cy = bubble.translationY + r
         val gap = (cx - r) - x0
         // El cuello se rompe ANTES de llegar a la separación final (9dp), así en reposo
         // la burbuja queda totalmente suelta, como en iPhone.
@@ -421,5 +440,68 @@ class GooView(ctx: Context, private val island: IslandView, private val bubble: 
         path.quadTo(mid, cy + t / 2f, x0 - r * 0.6f, cy + r * 0.8f)
         path.close()
         c.drawPath(path, paint)
+    }
+}
+
+/**
+ * Efecto "succión" (como iPhone): al cerrar una app con actividad, una ventana negra con su
+ * icono se encoge hasta meterse en la isla; al abrirla, sale de la isla y se expande.
+ */
+@SuppressLint("ViewConstructor")
+class GhostView(ctx: Context) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val r = RectF()
+    private var big = RectF()
+    private var small = RectF()
+    private var icon: android.graphics.drawable.Drawable? = null
+    private var absorb = true
+    private var p = 0f
+    private var anim: ValueAnimator? = null
+    private val bounds = android.graphics.Rect()
+
+    fun run(icon: android.graphics.drawable.Drawable?, from: RectF, to: RectF, absorb: Boolean) {
+        anim?.cancel()
+        this.icon = icon?.constantState?.newDrawable()?.mutate() ?: icon
+        this.absorb = absorb
+        big = if (absorb) from else to
+        small = if (absorb) to else from
+        visibility = VISIBLE
+        anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = if (absorb) 460 else 420
+            // Rápido al principio y suave al llegar, como iOS.
+            interpolator = PathInterpolator(0.3f, 0f, 0.1f, 1f)
+            addUpdateListener { p = it.animatedValue as Float; invalidate() }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: Animator) { if (anim === a) { visibility = GONE; this@GhostView.icon = null } }
+            })
+            start()
+        }
+    }
+
+    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+    override fun onDraw(c: Canvas) {
+        // t: 0 = grande, 1 = metida en la isla.
+        val t = if (absorb) p else 1f - p
+        r.set(lerp(big.left, small.left, t), lerp(big.top, small.top, t), lerp(big.right, small.right, t), lerp(big.bottom, small.bottom, t))
+        val rad = lerp(context.dp(38).toFloat(), small.height() / 2f, t).coerceAtMost(r.height() / 2f)
+        // Opacidad: aparece rápido al absorber y se funde con la isla al final; al salir se desvanece.
+        val a = if (absorb) (minOf(p / 0.18f, 1f) * (1f - ((p - 0.82f) / 0.18f).coerceIn(0f, 1f)))
+                else (1f - ((p - 0.35f) / 0.65f).coerceIn(0f, 1f))
+        if (a <= 0f) return
+        paint.alpha = (255 * a).toInt()
+        c.drawRoundRect(r, rad, rad, paint)
+        val d = icon ?: return
+        val s = lerp(context.dp(64).toFloat(), small.height() * 0.62f, t)
+        val ia = a * (1f - ((t - 0.6f) / 0.4f).coerceIn(0f, 1f))
+        if (ia <= 0f) return
+        bounds.set((r.centerX() - s / 2).toInt(), (r.centerY() - s / 2).toInt(), (r.centerX() + s / 2).toInt(), (r.centerY() + s / 2).toInt())
+        d.bounds = bounds
+        d.alpha = (255 * ia).toInt()
+        c.save()
+        val path = android.graphics.Path().apply { addRoundRect(RectF(bounds), s * 0.22f, s * 0.22f, android.graphics.Path.Direction.CW) }
+        c.clipPath(path)
+        d.draw(c)
+        c.restore()
     }
 }

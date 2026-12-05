@@ -24,6 +24,8 @@ class IslandController(
     interface Host {
         fun setIslandTouchable(t: Boolean)
         fun placeBubble(visible: Boolean, offsetFromCenter: Int)
+        /** Efecto succión: una "ventana" negra con el icono entra (absorb) o sale (emit) de la isla. */
+        fun ghost(icon: android.graphics.drawable.Drawable?, absorb: Boolean)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -69,9 +71,28 @@ class IslandController(
     private var foreground: String? = null
     fun setForeground(pkg: String) {
         if (pkg == foreground) return
+        val old = foreground
+        val locked = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+        val fx = prefs.on("suction") && !locked && !hidden && alert == null && expandedKey == null
+        val raw = if (fx) itemsRaw() else emptyList()
+        // Abrir una app que tiene actividad en la isla: sale de la isla.
+        val opening = raw.firstOrNull { pkgOf(it) == pkg }
+        if (opening != null && old != null) host.ghost(iconOf(opening), absorb = false)
         foreground = pkg
         render()
+        // Cerrar esa app: se "succiona" de vuelta a la isla.
+        val closing = if (old != null && old != pkg) raw.firstOrNull { pkgOf(it) == old } else null
+        if (closing != null && opening == null) host.ghost(iconOf(closing), absorb = true)
     }
+
+    private fun pkgOf(i: Item) = when (i) { is Item.Media -> i.m.pkg; is Item.Act -> i.a.pkg }
+
+    private fun iconOf(i: Item): android.graphics.drawable.Drawable? = when (i) {
+        is Item.Media -> i.m.art?.let { android.graphics.drawable.BitmapDrawable(ctx.resources, it) }
+        is Item.Act -> i.a.appIcon
+    } ?: runCatching { ctx.packageManager.getApplicationIcon(pkgOf(i)) }.getOrNull()
+
+    private fun itemsRaw(): List<Item> = items(ignoreForeground = true)
 
     fun setHidden(h: Boolean) { hidden = h; if (!h) { current = null; bubbleKey = null; render() } }
 
@@ -81,7 +102,7 @@ class IslandController(
         island.flashOutline()
     }
 
-    private fun items(): List<Item> {
+    private fun items(ignoreForeground: Boolean = false): List<Item> {
         val list = ArrayList<Item>()
         for (a in IslandState.acts.values) {
             val on = when (a.kind) {
@@ -100,7 +121,7 @@ class IslandController(
         }
         val fg = foreground
         val locked = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
-        if (fg != null && !locked && prefs.on("hideForeground")) {
+        if (!ignoreForeground && fg != null && !locked && prefs.on("hideForeground")) {
             list.removeAll { i ->
                 val pkg = when (i) { is Item.Media -> i.m.pkg; is Item.Act -> i.a.pkg }
                 pkg == fg && !(i is Item.Act && i.a.kind == Kind.INCOMING)
@@ -168,7 +189,7 @@ class IslandController(
 
         // Burbuja para la segunda actividad (solo en modo compacto).
         val sec = if (key.startsWith("c:")) items.getOrNull(1) else null
-        val offset = c.w / 2 + env.dp(9) + env.idleH / 2
+        val offset = c.w / 2 + env.dp(9) + env.actH / 2
         if (sec?.key != bubbleKey) {
             bubbleKey = sec?.key
             bubble.show(sec?.let { Contents.bubble(env, it) })

@@ -13,92 +13,104 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 
-/** Ajustes al estilo iOS. Cada cambio se aplica al momento sobre la isla. */
+/** Ajustes con el aspecto de los Ajustes de iPhone. Cada cambio se aplica al momento sobre la isla. */
 class MainActivity : Activity() {
 
     private lateinit var prefs: Prefs
-
-    // Paleta beige clara
-    private val BG = 0xFFF4EEE3.toInt()
-    private val CARD = 0xFFFFFCF6.toInt()
-    private val FILL = 0xFFEDE4D6.toInt()
-    private val DIV = 0xFFE8DFD1.toInt()
-    private val TEXT = 0xFF2B241D.toInt()
-    private val SUB = 0xFF8B8176.toInt()
-    private val ACCENT = 0xFFA87B4F.toInt()
     private lateinit var notifRow: TextView
     private lateinit var a11yRow: TextView
     private val refreshers = ArrayList<() -> Unit>()
 
+    /** Icono y color de cada función, como los cuadraditos de colores de iPhone. */
+    private val featureIcons = mapOf(
+        "notifs" to (R.drawable.ic_bell to Ios.RED),
+        "music" to (R.drawable.ic_music to Ios.PINK),
+        "samsungMusic" to (R.drawable.ic_speaker to Ios.INDIGO),
+        "pausedMusic" to (R.drawable.ic_pause to Ios.GRAY),
+        "calls" to (R.drawable.ic_phone to Ios.GREEN),
+        "timers" to (R.drawable.ic_timer to Ios.ORANGE),
+        "live" to (R.drawable.ic_bolt to Ios.GREEN),
+        "nav" to (R.drawable.ic_nav to Ios.BLUE),
+        "battery" to (R.drawable.ic_bolt to Ios.GREEN),
+        "ringer" to (R.drawable.ic_bell_off to Ios.RED),
+        "headphones" to (R.drawable.ic_headphones to Ios.BLUE),
+        "showIdle" to (R.drawable.ic_rec to Ios.GRAY),
+        "hideForeground" to (R.drawable.ic_next to Ios.PURPLE),
+        "suction" to (R.drawable.ic_prev to Ios.INDIGO),
+        "hideLandscape" to (R.drawable.ic_play to Ios.GRAY),
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        window.decorView.setBackgroundColor(BG)
+        window.decorView.setBackgroundColor(Ios.BG)
+        window.statusBarColor = Ios.BG
+        window.navigationBarColor = Ios.BG
         if (android.os.Build.VERSION.SDK_INT >= 30) {
-            window.insetsController?.setSystemBarsAppearance(
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-            )
+            val f = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(f, f)
         }
-        val root = column().apply { setPadding(dp(16), dp(56), dp(16), dp(40)) }
+        val root = column().apply { setPadding(dp(16), dp(52), dp(16), dp(48)) }
 
-        root.addView(label(34f, TEXT, bold = true).apply { text = "Dynamic Island" })
-        root.addView(label(14f, SUB).apply {
+        root.addView(label(34f, Ios.TEXT, bold = true).apply { text = "Dynamic Island" }, lp(-1, -2).apply { marginStart = dp(4) })
+        root.addView(label(15f, Ios.SUB).apply {
             maxLines = 4
-            text = "Toca la isla para abrir la app · Mantén pulsado para expandir · Desliza hacia arriba para cerrar · Mantén pulsada la isla vacía para volver aquí."
-        }, lp(-1, -2).apply { topMargin = dp(6) })
+            text = "Toca para abrir la app · Mantén pulsado para expandir · Desliza a los lados para cambiar de actividad · Desliza hacia arriba para cerrar."
+        }, lp(-1, -2).apply { topMargin = dp(4); marginStart = dp(4) })
 
-        // Permisos
-        section(root, "PERMISOS")
+        section(root, "Permisos")
         card(root).apply {
-            notifRow = navRow(this, "Acceso a notificaciones") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-            divider(this)
-            a11yRow = navRow(this, "Accesibilidad") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            notifRow = navRow(this, R.drawable.ic_bell, Ios.RED, "Acceso a notificaciones") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            divider(this, true)
+            a11yRow = navRow(this, R.drawable.ic_rec, Ios.BLUE, "Accesibilidad") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }
 
-        // Tamaño y posición
-        section(root, "TAMAÑO Y POSICIÓN")
+        section(root, "Isla en reposo")
         card(root).apply {
-            stepper(this, "Ancho", Prefs.W, 30, 240)
+            slider(this, "Ancho", Prefs.W, 30, 240)
             divider(this)
-            stepper(this, "Alto", Prefs.H, 14, 64)
-            divider(this)
-            stepper(this, "Mover ← →", Prefs.X, -100, 100)
-            divider(this)
-            stepper(this, "Mover ↑ ↓", Prefs.Y, -40, 100)
+            slider(this, "Alto", Prefs.H, 14, 64)
         }
-        footer(root, "Mientras ajustas, la isla se ve con borde blanco y semitransparente para que la alinees con la cámara.")
+        footer(root, "Cuando no hay ninguna actividad. No cambia el tamaño de la isla con música, temporizador, etc.")
 
-        // Funciones
-        section(root, "FUNCIONES")
+        section(root, "Isla con actividad")
+        card(root).apply {
+            slider(this, "Ancho", Prefs.AW, 30, 240)
+            divider(this)
+            slider(this, "Alto", Prefs.AH, 14, 64)
+        }
+
+        section(root, "Posición")
+        card(root).apply {
+            slider(this, "Horizontal", Prefs.X, -100, 100)
+            divider(this)
+            slider(this, "Vertical", Prefs.Y, -40, 100)
+        }
+        footer(root, "Mientras ajustas, la isla se ve con borde blanco para alinearla con la cámara.")
+
+        section(root, "Funciones")
         card(root).apply {
             Prefs.FEATURES.forEachIndexed { i, f ->
-                if (i > 0) divider(this)
+                if (i > 0) divider(this, true)
                 toggle(this, f)
             }
         }
 
-        section(root, "NOTIFICACIONES")
+        section(root, "Notificaciones")
         card(root).apply {
-            stepper(this, "Segundos en pantalla", Prefs.SECS, 2, 10)
+            slider(this, "Segundos en pantalla", Prefs.SECS, 2, 10)
             divider(this)
-            navRow(this, "Elegir apps") { startActivity(android.content.Intent(this@MainActivity, AppsActivity::class.java)) }
-                .apply { text = "›"; textSize = 22f }
+            navRow(this, R.drawable.ic_bell, Ios.ORANGE, "Elegir apps") { startActivity(Intent(this@MainActivity, AppsActivity::class.java)) }
         }
 
-        section(root, "COLOR DE LA MÚSICA")
+        section(root, "Color de la música")
         card(root).apply { accentPicker(this) }
-        footer(root, "Automático toma el color de la carátula, como en iPhone. La isla siempre es negra para tapar la cámara.")
-        footer(root, "Pantalla siempre activa (AOD): Android no deja que ninguna app dibuje sobre ella, ni siquiera con accesibilidad. La isla sí aparece en la pantalla de bloqueo en cuanto la enciendes.")
+        footer(root, "Automático toma el color de la carátula, como en iPhone.")
 
-        // Pruebas
-        section(root, "PROBAR")
+        section(root, "Probar")
         card(root).apply {
-            setPadding(dp(10), dp(10), dp(10), dp(10))
             val tests = listOf<Pair<String, () -> Unit>>(
                 "Notificación" to {
                     IslandState.alert(Alert.Notif(getDrawable(R.mipmap.ic_launcher), "Dynamic Island", "¡Hola! 👋", "Así se ven tus notificaciones", null))
@@ -115,22 +127,19 @@ class MainActivity : Activity() {
                     IslandState.removeLater("demo_call", 10_000)
                 },
             )
-            tests.chunked(2).forEach { pair ->
-                val r = row()
-                pair.forEach { (name, fn) ->
-                    r.addView(pill(name, onClick = fn), lp(0, dp(44), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
-                }
-                addView(r, lp(-1, -2))
+            tests.forEachIndexed { i, (name, fn) ->
+                if (i > 0) divider(this)
+                buttonRow(this, name, Ios.BLUE, fn)
             }
         }
-        footer(root, "Con el temporizador de prueba activo, pon música para ver la burbuja de la segunda actividad.")
+        footer(root, "Pantalla siempre activa (AOD): Android no deja que ninguna app dibuje sobre ella. La isla aparece en la pantalla de bloqueo al encenderla.")
 
-        root.addView(pill("Restablecer ajustes", Col.RED) {
-            prefs.reset(); refreshers.forEach { it() }
-        }, lp(-1, dp(48)).apply { topMargin = dp(24) })
+        card(root).apply {
+            buttonRow(this, "Restablecer ajustes", Ios.RED, center = true) { prefs.reset(); refreshers.forEach { it() } }
+        }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = dp(32) }
 
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(BG)
+            setBackgroundColor(Ios.BG)
             isFillViewport = true
             addView(root)
         })
@@ -146,8 +155,8 @@ class MainActivity : Activity() {
         Settings.Secure.getString(contentResolver, setting)?.contains(ComponentName(this, cls).flattenToString()) == true
 
     private fun setStatus(t: TextView, on: Boolean) {
-        t.text = if (on) "Activado ✓" else "Activar ›"
-        t.setTextColor(if (on) Col.GREEN else ACCENT)
+        t.text = if (on) "Activado" else "Desactivado"
+        t.setTextColor(if (on) Ios.SUB else Ios.RED)
     }
 
     private fun demoAct(key: String, kind: Kind, title: String, whenMs: Long, countDown: Boolean) = LiveAct(
@@ -158,46 +167,61 @@ class MainActivity : Activity() {
 
     private fun batteryPct() = (getSystemService(BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
 
-    // ------------------------------------------------------------ piezas de la UI
+    // ------------------------------------------------------------ piezas de la UI (estilo iOS)
 
     private fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
 
     private fun section(root: LinearLayout, title: String) {
-        root.addView(label(13f, SUB).apply { text = title }, lp(-1, -2).apply { topMargin = dp(28); bottomMargin = dp(8); marginStart = dp(16) })
+        root.addView(label(13f, Ios.HEADER).apply { text = title.uppercase() }, lp(-1, -2).apply { topMargin = dp(30); bottomMargin = dp(7); marginStart = dp(16) })
     }
 
     private fun footer(root: LinearLayout, text: String) {
-        root.addView(label(13f, SUB).apply { this.text = text; maxLines = 4 }, lp(-1, -2).apply { topMargin = dp(8); marginStart = dp(16); marginEnd = dp(16) })
+        root.addView(label(13f, Ios.HEADER).apply { this.text = text; maxLines = 5 }, lp(-1, -2).apply { topMargin = dp(7); marginStart = dp(16); marginEnd = dp(16) })
     }
 
     private fun card(root: LinearLayout) = column().apply {
-        background = roundBg(CARD, dp(16).toFloat())
-        elevation = dp(1).toFloat()
+        background = roundBg(Ios.CARD, dp(12).toFloat())
+        clipToOutline = true
         root.addView(this, lp(-1, -2))
     }
 
-    private fun divider(card: LinearLayout) {
-        card.addView(View(this).apply { setBackgroundColor(DIV) }, lp(-1, 1).apply { marginStart = dp(16) })
+    /** Separador fino; con icono empieza después del cuadradito, como en iOS. */
+    private fun divider(card: LinearLayout, afterIcon: Boolean = false) {
+        card.addView(View(this).apply { setBackgroundColor(Ios.SEP) }, lp(-1, 1).apply { marginStart = dp(if (afterIcon) 58 else 16) })
+    }
+
+    private fun iconSquare(res: Int, color: Int) = tinted(res, Color.WHITE).apply {
+        background = roundBg(color, dp(7).toFloat())
+        val p = dp(5); setPadding(p, p, p, p)
+    }
+
+    private fun pressable(v: View) {
+        v.isClickable = true
+        v.background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x14000000), null, android.graphics.drawable.ColorDrawable(Color.WHITE))
     }
 
     private fun accentPicker(card: LinearLayout) {
         val r = row(Gravity.CENTER).apply { setPadding(dp(10), dp(14), dp(10), dp(14)) }
         val chips = ArrayList<View>()
         fun mark() = chips.forEachIndexed { i, v ->
-            v.animate().scaleX(if (prefs.int(Prefs.ACCENT) == i) 1.15f else 0.9f).scaleY(if (prefs.int(Prefs.ACCENT) == i) 1.15f else 0.9f).setDuration(180).start()
-            v.alpha = if (prefs.int(Prefs.ACCENT) == i) 1f else 0.55f
+            val sel = prefs.int(Prefs.ACCENT) == i
+            v.animate().scaleX(if (sel) 1f else 0.82f).scaleY(if (sel) 1f else 0.82f).setDuration(200).start()
+            v.foreground = if (sel) android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setStroke(dp(3), Color.WHITE)
+            } else null
+            v.elevation = if (sel) dp(3).toFloat() else 0f
         }
         Prefs.ACCENTS.forEachIndexed { i, c ->
-            val v = if (i == 0) label(11f, TEXT, bold = true).apply {
+            val v = if (i == 0) label(10f, Color.WHITE, bold = true).apply {
                 text = "AUTO"; gravity = Gravity.CENTER
                 background = android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                     intArrayOf(0xFFFF9F0A.toInt(), 0xFFBF5AF2.toInt(), 0xFF0A84FF.toInt()),
                 ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
-                setTextColor(Color.WHITE)
             } else View(this).apply {
-                background = circleBg(c).apply { if (c == Color.WHITE) setStroke(dp(1), DIV) }
+                background = circleBg(c).apply { if (c == Color.WHITE) setStroke(dp(1), Ios.SEP) }
             }
+            v.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             v.setOnClickListener { prefs.setInt(Prefs.ACCENT, i); mark() }
             chips.add(v)
             r.addView(v, lp(dp(36), dp(36)).apply { setMargins(dp(5), 0, dp(5), 0) })
@@ -207,81 +231,85 @@ class MainActivity : Activity() {
         card.addView(r)
     }
 
-    private fun navRow(card: LinearLayout, title: String, onClick: () -> Unit): TextView {
-        val r = row().apply { setPadding(dp(16), dp(14), dp(16), dp(14)); isClickable = true; setOnClickListener { onClick() } }
-        r.addView(label(17f, TEXT).apply { text = title }, lp(0, -2, 1f))
-        val status = label(16f, ACCENT)
+    private fun navRow(card: LinearLayout, icon: Int, color: Int, title: String, onClick: () -> Unit): TextView {
+        val r = row().apply { setPadding(dp(14), 0, dp(14), 0); minimumHeight = dp(48); setOnClickListener { onClick() } }
+        pressable(r)
+        r.addView(iconSquare(icon, color), lp(dp(29), dp(29)).apply { marginEnd = dp(15) })
+        r.addView(label(17f, Ios.TEXT).apply { text = title }, lp(0, -2, 1f))
+        val status = label(17f, Ios.SUB)
         r.addView(status)
-        card.addView(r)
+        r.addView(label(20f, 0xFFC4C4C7.toInt()).apply { text = "›" }, lp(-2, -2).apply { marginStart = dp(8) })
+        card.addView(r, lp(-1, dp(48)))
         return status
     }
 
-    private fun toggle(card: LinearLayout, f: Prefs.Feature) {
-        val r = row().apply { setPadding(dp(16), dp(8), dp(12), dp(8)) }
-        r.addView(label(16f, TEXT).apply { text = f.label; maxLines = 2 }, lp(0, -2, 1f))
-        val sw = Switch(this).apply {
-            thumbTintList = ColorStateList.valueOf(Color.WHITE)
-            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Col.GREEN, 0xFFDCD3C5.toInt()))
-            isChecked = prefs.on(f.key)
-            setOnCheckedChangeListener { _, v -> prefs.setOn(f.key, v) }
+    private fun buttonRow(card: LinearLayout, title: String, color: Int, onClick: () -> Unit) = buttonRow(card, title, color, false, onClick)
+
+    private fun buttonRow(card: LinearLayout, title: String, color: Int, center: Boolean, onClick: () -> Unit) {
+        val t = label(17f, color).apply {
+            text = title
+            gravity = (if (center) Gravity.CENTER else Gravity.START) or Gravity.CENTER_VERTICAL
+            setPadding(dp(16), 0, dp(16), 0)
+            setOnClickListener { onClick() }
         }
-        refreshers.add { sw.isChecked = prefs.on(f.key) }
+        pressable(t)
+        card.addView(t, lp(-1, dp(48)))
+    }
+
+    private fun toggle(card: LinearLayout, f: Prefs.Feature) {
+        val r = row().apply { setPadding(dp(14), dp(6), dp(10), dp(6)); minimumHeight = dp(48) }
+        val (res, color) = featureIcons[f.key] ?: (R.drawable.ic_rec to Ios.GRAY)
+        r.addView(iconSquare(res, color), lp(dp(29), dp(29)).apply { marginEnd = dp(15) })
+        r.addView(label(17f, Ios.TEXT).apply { text = f.label; maxLines = 2 }, lp(0, -2, 1f))
+        val sw = IosSwitch(this).apply {
+            checked = prefs.on(f.key)
+            onChange = { prefs.setOn(f.key, it) }
+        }
+        r.setOnClickListener { sw.toggle() }
+        refreshers.add { sw.checked = prefs.on(f.key) }
         r.addView(sw)
         card.addView(r)
     }
 
-    private fun stepper(card: LinearLayout, title: String, key: String, min: Int, max: Int) {
-        val box = column().apply { setPadding(dp(16), dp(12), dp(12), dp(8)) }
+    private fun slider(card: LinearLayout, title: String, key: String, min: Int, max: Int) {
+        val box = column().apply { setPadding(dp(16), dp(12), dp(12), dp(6)) }
         val head = row()
-        head.addView(label(16f, TEXT).apply { text = title }, lp(0, -2, 1f))
-        val value = label(16f, SUB).apply { tabular() }
-        head.addView(value)
+        head.addView(label(17f, Ios.TEXT).apply { text = title }, lp(0, -2, 1f))
+        val value = label(17f, Ios.SUB).apply { tabular() }
+        head.addView(value, lp(-2, -2).apply { marginEnd = dp(10) })
+        // Stepper − | + de iOS.
+        val step = row().apply { background = roundBg(Ios.FILL, dp(8).toFloat()) }
+        fun half(t: String, d: Int) = label(20f, Ios.TEXT).apply {
+            text = t; gravity = Gravity.CENTER
+            setOnClickListener { prefs.setInt(key, (prefs.int(key) + d).coerceIn(min, max)) }
+        }.also { pressableClear(it) }
+        step.addView(half("−", -1), lp(dp(46), dp(32)))
+        step.addView(View(this).apply { setBackgroundColor(0x33000000) }, lp(1, dp(18)))
+        step.addView(half("+", 1), lp(dp(46), dp(32)))
+        head.addView(step)
         box.addView(head)
 
-        val ctl = row()
-        val seek = SeekBar(this).apply {
-            this.max = max - min
-            progressTintList = ColorStateList.valueOf(ACCENT)
-            progressBackgroundTintList = ColorStateList.valueOf(0xFFD9CFBF.toInt())
-            thumbTintList = ColorStateList.valueOf(ACCENT)
-        }
-        fun refresh() {
-            val v = prefs.int(key)
-            value.text = v.toString()
-            if (seek.progress != v - min) seek.progress = v - min
-        }
-        fun set(v: Int) { prefs.setInt(key, v.coerceIn(min, max)); refresh() }
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) set(p + min) }
-            override fun onStartTrackingTouch(s: SeekBar) = Unit
-            override fun onStopTrackingTouch(s: SeekBar) = Unit
-        })
-        ctl.addView(round("−") { set(prefs.int(key) - 1) })
-        ctl.addView(seek, lp(0, -2, 1f))
-        ctl.addView(round("+") { set(prefs.int(key) + 1) })
-        box.addView(ctl, lp(-1, -2).apply { topMargin = dp(6) })
+        val s = IosSlider(this).apply { this.min = min; this.max = max }
+        s.onChange = { prefs.setInt(key, it) }
+        box.addView(s, lp(-1, -2).apply { topMargin = dp(4) })
+        fun refresh() { val v = prefs.int(key); value.text = v.toString(); s.value = v }
         refresh()
         refreshers.add(::refresh)
+        val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, k -> if (k == key || k == null) refresh() }
+        listeners.add(l)
+        prefs.sp.registerOnSharedPreferenceChangeListener(l)
         card.addView(box)
     }
 
-    private fun round(t: String, onClick: () -> Unit) = label(22f, TEXT).apply {
-        text = t
-        gravity = Gravity.CENTER
-        background = circleBg(FILL)
-        layoutParams = lp(dp(40), dp(40))
-        isClickable = true
-        setOnClickListener { onClick() }
+    private val listeners = ArrayList<android.content.SharedPreferences.OnSharedPreferenceChangeListener>()
+
+    override fun onDestroy() {
+        listeners.forEach { prefs.sp.unregisterOnSharedPreferenceChangeListener(it) }
+        super.onDestroy()
     }
 
-    private fun pill(t: String, color: Int = TEXT, onClick: () -> Unit) = label(15f, color).apply {
-        text = t
-        gravity = Gravity.CENTER
-        background = roundBg(FILL, dp(12).toFloat())
-        isClickable = true
-        setOnClickListener {
-            animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).withEndAction { animate().scaleX(1f).scaleY(1f).setDuration(150).start() }.start()
-            onClick()
-        }
+    private fun pressableClear(v: View) {
+        v.isClickable = true
+        v.background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x1A000000), null, android.graphics.drawable.ColorDrawable(Color.WHITE))
     }
 }

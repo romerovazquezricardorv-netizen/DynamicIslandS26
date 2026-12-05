@@ -93,6 +93,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
     private var islandRect = android.graphics.RectF()
     private var islandTouchable = true
     private var stageTop = 0
+    private lateinit var ghost: GhostView
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onServiceConnected() {
@@ -102,15 +103,18 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         island = IslandView(this)
         bubble = BubbleView(this)
         goo = GooView(this, island, bubble)
+        ghost = GhostView(this).apply { visibility = View.GONE }
         stage = android.widget.FrameLayout(this).apply {
             clipChildren = false
             addView(island, android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(goo, android.widget.FrameLayout.LayoutParams(-1, -1))
-            addView(bubble, android.widget.FrameLayout.LayoutParams(dp(prefs.height), dp(prefs.height), Gravity.TOP or Gravity.START))
+            addView(bubble, android.widget.FrameLayout.LayoutParams(dp(prefs.actHeight), dp(prefs.actHeight), Gravity.TOP or Gravity.START))
+            addView(ghost, android.widget.FrameLayout.LayoutParams(-1, -1))
         }
         lpStage = overlayParams(touchable = false).apply {
             width = WLP.MATCH_PARENT
-            height = dp(260)
+            // Alto de sobra para la animación de succión (la ventana no recibe toques).
+            height = dp(560)
         }
         wm.addView(stage, lpStage)
 
@@ -174,7 +178,8 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
     /** Coloca la isla sobre la cámara (solo se mueve el dibujo, no la ventana). */
     private fun position() {
-        val h = dp(prefs.height)
+        val ah = dp(prefs.actHeight)
+        val h = maxOf(dp(prefs.height), ah)
         var centerY = dp(18).toFloat()
         var dx = 0
         if (Build.VERSION.SDK_INT >= 30) {
@@ -187,9 +192,11 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         }
         stageTop = (centerY - h / 2f + dp(prefs.offsetY)).toInt().coerceAtLeast(0)
         island.translationX = (dx + dp(prefs.offsetX)).toFloat()
+        island.baseH = h.toFloat()
+        bubble.translationY = (h - ah) / 2f
         if (lpStage.y != stageTop) { lpStage.y = stageTop; update(stage, lpStage) }
         val blp = bubble.layoutParams as android.widget.FrameLayout.LayoutParams
-        if (blp.width != h) { blp.width = h; blp.height = h; bubble.layoutParams = blp }
+        if (blp.width != ah) { blp.width = ah; blp.height = ah; bubble.layoutParams = blp }
         placeIslandPad()
         placeBubble(bubbleShown, bubbleOffset, force = true)
     }
@@ -217,13 +224,24 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
     override fun placeBubble(visible: Boolean, offsetFromCenter: Int) = placeBubble(visible, offsetFromCenter, false)
 
+    override fun ghost(icon: android.graphics.drawable.Drawable?, absorb: Boolean) {
+        if (hiddenByLandscape) return
+        val sw = resources.displayMetrics.widthPixels.toFloat()
+        val bw = sw * 0.84f
+        val bh = minOf(dp(540).toFloat(), sw * 1.15f)
+        val big = android.graphics.RectF((sw - bw) / 2f + island.translationX * 0.3f, dp(6).toFloat(), (sw + bw) / 2f + island.translationX * 0.3f, dp(6) + bh)
+        // Al absorber va a la píldora final (la compacta); al salir parte de la actual.
+        val small = if (absorb) island.targetPillRect() else island.pillRect()
+        ghost.run(icon, if (absorb) big else small, if (absorb) small else big, absorb)
+    }
+
     private fun placeBubble(visible: Boolean, offsetFromCenter: Int, force: Boolean) {
         if (bubbleShown) goo.kick(700)
         if (!force && visible == bubbleShown && offsetFromCenter == bubbleOffset) return
         val wasShown = bubbleShown
         bubbleShown = visible
         bubbleOffset = offsetFromCenter
-        val size = dp(prefs.height)
+        val size = dp(prefs.actHeight)
         val center = resources.displayMetrics.widthPixels / 2f + island.translationX
         val x = center + offsetFromCenter - size / 2f
         // Posición "dentro" de la isla: de ahí sale y ahí vuelve la gota.
@@ -250,7 +268,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
                 goo.kick(600)
             }
         }
-        lpBubblePad.x = x.toInt(); lpBubblePad.y = stageTop
+        lpBubblePad.x = x.toInt(); lpBubblePad.y = stageTop + bubble.translationY.toInt()
         lpBubblePad.width = size; lpBubblePad.height = size
         setPadTouchable(bubblePad, lpBubblePad, visible && !hiddenByLandscape)
         update(bubblePad, lpBubblePad)

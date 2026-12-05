@@ -22,7 +22,9 @@ Si hay dos actividades a la vez (p. ej. música + temporizador), la segunda se s
 - Reproductor estilo Samsung One UI (carátula de fondo, barra ondulada y salida de audio) o estilo iPhone
 - Color de la música (automático según la carátula o fijo)
 - Elegir qué apps muestran sus notificaciones en la isla
-- Tamaño, posición y funciones activables
+- Tamaño de la isla en reposo y con actividad por separado, posición y funciones activables
+- Efecto succión: al cerrar una app con actividad se mete en la isla; al abrirla sale de ella
+- Ajustes con el aspecto de iPhone (switches verdes, iconos de colores)
 
 ## Gestos
 - **Tocar**: abre la app · **Mantener**: expande · **Deslizar arriba**: cierra

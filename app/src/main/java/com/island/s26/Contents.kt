@@ -25,6 +25,11 @@ class Env(
     /** Siempre forma de píldora (nunca un círculo), como en iPhone. */
     val idleW get() = maxOf(dp(prefs.width), (idleH * 2.4f).toInt())
     val idleH get() = dp(prefs.height)
+    /** Tamaño base con actividad (independiente del de reposo). */
+    val actW get() = maxOf(dp(prefs.actWidth), (actH * 2.4f).toInt())
+    val actH get() = dp(prefs.actHeight)
+    /** Alto de referencia: la isla se centra verticalmente en él (sobre la cámara). */
+    val baseH get() = maxOf(idleH, actH)
     val expW get() = ctx.resources.displayMetrics.widthPixels - dp(18)
 }
 
@@ -59,7 +64,7 @@ object Contents {
     // ------------------------------------------------------------ compacto
 
     private class M(e: Env) {
-        val h = e.idleH
+        val h = e.actH
         val pad = (h * 0.16f).toInt().coerceAtLeast(e.dp(3))
         val lead = h - pad * 2
     }
@@ -77,7 +82,7 @@ object Contents {
         f.addView(lead, FrameLayout.LayoutParams(lw, lh, Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = m.pad })
         f.addView(trail, FrameLayout.LayoutParams(tw, th, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = m.pad + e.dp(3) })
         bind()
-        return Content(key, f, e.idleW + side * 2, m.h, bind)
+        return Content(key, f, e.actW + side * 2, m.h, bind)
     }
 
     private fun sideText(e: Env, color: Int, sample: String, end: Boolean): Pair<TextView, Int> {
@@ -142,9 +147,9 @@ object Contents {
     fun bubble(e: Env, i: Item): View = when (i) {
         is Item.Media -> artView(e.ctx, 0f).apply { ovalClip(); IslandState.media?.let { setArt(this, it) } }
         is Item.Act -> if (i.a.kind == Kind.LIVE && i.a.appIcon != null) ImageView(e.ctx).apply {
-            setImageDrawable(i.a.appIcon); val p = (e.idleH * 0.18f).toInt(); setPadding(p, p, p, p)
+            setImageDrawable(i.a.appIcon); val p = (e.actH * 0.18f).toInt(); setPadding(p, p, p, p)
         } else kindIcon(i.a.kind).let { (res, tint) ->
-            e.ctx.tinted(res, tint).apply { val p = (e.idleH * 0.22f).toInt(); setPadding(p, p, p, p) }
+            e.ctx.tinted(res, tint).apply { val p = (e.actH * 0.22f).toInt(); setPadding(p, p, p, p) }
         }
     }
 

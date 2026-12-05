@@ -205,13 +205,9 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName || pkg == "com.android.systemui" || pkg in keyboardPkgs) return
-        val prev = lastPkg
+        if (pkg == lastPkg) return
         lastPkg = pkg
-        if (prev == null || prev == pkg || !prefs.on("appAnim")) return
-        val toHome = pkg in homePkgs
-        val fromHome = prev in homePkgs
-        if (toHome && !fromHome) controller?.absorb()
-        else if (fromHome && !toHome) controller?.release()
+        controller?.setForeground(pkg)
     }
     override fun onInterrupt() = Unit
 

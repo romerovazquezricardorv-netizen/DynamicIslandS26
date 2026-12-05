@@ -58,11 +58,16 @@ class IslandController(
         main.removeCallbacksAndMessages(null)
     }
 
-    /** Una app se cerró y volviste al inicio: la isla la "succiona". */
-    fun absorb() { if (!hidden) island.pulse(0.45f) }
-
-    /** Se abrió una app: pequeño impulso. */
-    fun release() { if (!hidden) island.pulse(0.25f) }
+    /**
+     * App en primer plano. Como en iPhone: mientras estás dentro de Spotify no se ve su
+     * actividad en la isla; al salir, la isla la "recoge" con una animación suave.
+     */
+    private var foreground: String? = null
+    fun setForeground(pkg: String) {
+        if (pkg == foreground) return
+        foreground = pkg
+        render()
+    }
 
     fun setHidden(h: Boolean) { hidden = h; if (!h) { current = null; bubbleKey = null; render() } }
 
@@ -80,11 +85,19 @@ class IslandController(
                 Kind.TIMER, Kind.REC -> prefs.on("timers")
                 Kind.NAV -> prefs.on("nav")
             }
-            if (on) list.add(Item.Act(a))
+            if (on && list.none { it is Item.Act && it.a.kind == a.kind && it.a.pkg == a.pkg }) list.add(Item.Act(a))
         }
         IslandState.media?.let { m ->
             val recent = m.playing || System.currentTimeMillis() - m.pausedAt < 3 * 60_000
             if (prefs.on("music") && recent) list.add(Item.Media(m))
+        }
+        val fg = foreground
+        val locked = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+        if (fg != null && !locked && prefs.on("hideForeground")) {
+            list.removeAll { i ->
+                val pkg = when (i) { is Item.Media -> i.m.pkg; is Item.Act -> i.a.pkg }
+                pkg == fg && !(i is Item.Act && i.a.kind == Kind.INCOMING)
+            }
         }
         return list.sortedBy { it.priority }
     }
@@ -137,7 +150,7 @@ class IslandController(
         val k = current?.key ?: return
         when {
             k == "idle" -> Unit
-            k.startsWith("a:") -> { (alert as? Alert.Notif)?.let { island.pulse(0.35f); open(it.intent, null) }; dismiss() }
+            k.startsWith("a:") -> { (alert as? Alert.Notif)?.let { open(it.intent, null) }; dismiss() }
             k.startsWith("e:") -> {
                 val it = itemFor(k.removePrefix("e:")) ?: return
                 openItem(it)
@@ -185,7 +198,6 @@ class IslandController(
     }
 
     private fun openItem(i: Item) {
-        island.pulse(0.35f)
         when (i) {
             is Item.Media -> open(i.m.intent, i.m.pkg)
             is Item.Act -> open(i.a.intent, i.a.pkg)

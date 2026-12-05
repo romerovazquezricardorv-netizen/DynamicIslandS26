@@ -160,7 +160,7 @@ class IslandNotificationService : NotificationListenerService() {
                 if (callType == 1 || callType == 3 || answerExtra != null || (callType == 0 && !chrono && answer != null)) Kind.INCOMING
                 else Kind.CALL
             !sbn.isOngoing -> return null
-            isRecorder(sbn) -> Kind.REC
+            isRecorder(sbn) -> if (chrono) Kind.REC else return null
             cat == Notification.CATEGORY_NAVIGATION -> Kind.NAV
             cat == Notification.CATEGORY_STOPWATCH || chrono -> Kind.TIMER
             else -> return null

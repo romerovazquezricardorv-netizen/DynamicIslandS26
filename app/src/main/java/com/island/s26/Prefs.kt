@@ -39,7 +39,7 @@ class Prefs(ctx: Context) {
             Feature("ringer", "Modo silencio / vibración"),
             Feature("headphones", "Auriculares conectados"),
             Feature("showIdle", "Mostrar la isla cuando está vacía"),
-            Feature("appAnim", "Efecto succión al abrir/cerrar apps"),
+            Feature("hideForeground", "Ocultar la actividad de la app abierta (como iPhone)"),
             Feature("hideLandscape", "Ocultar en horizontal (vídeos, juegos)"),
         )
     }

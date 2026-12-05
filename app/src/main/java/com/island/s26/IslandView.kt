@@ -122,8 +122,9 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         w1 = c.w.toFloat(); h1 = c.h.toFloat()
         // Movimiento suave y sin rebote (amortiguación crítica), algo lento como en iOS.
         val growing = w1 * h1 > w0 * h0
-        spring.stiffness = if (growing) 150f else 170f
-        spring.damping = 1f
+        // Ritmo medido en el vídeo del iPhone: ~0,35 s, curva suave, sin rebote visible.
+        spring.stiffness = if (growing) 210f else 240f
+        spring.damping = if (growing) 0.88f else 0.96f
         if (first) {
             onWindowSize(c.w, c.h)
             spring.snap(1f)
@@ -170,7 +171,20 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         v.scaleX = 0.96f; v.scaleY = 0.96f
         v.pivotX = c.w / 2f
         v.pivotY = if (c.h > context.dp(60)) 0f else c.h / 2f
-        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(160).setDuration(360).setInterpolator(EASE).start()
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(90).setDuration(340).setInterpolator(EASE).start()
+        // Como en iOS: el contenido entra desenfocado y se enfoca mientras la isla llega a su tamaño.
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            ValueAnimator.ofFloat(14f, 0f).apply {
+                startDelay = 90
+                duration = 380
+                interpolator = EASE
+                addUpdateListener {
+                    val r = it.animatedValue as Float
+                    v.setRenderEffect(if (r < 0.6f) null else android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.DECAL))
+                }
+                start()
+            }
+        }
     }
 
     /**

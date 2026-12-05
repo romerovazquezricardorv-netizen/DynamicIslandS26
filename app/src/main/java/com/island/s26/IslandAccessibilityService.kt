@@ -100,7 +100,6 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
     private var stageTop = 0
     private lateinit var ghost: GhostView
     private lateinit var banner: BannerView
-    private var bannerSeq = 0
     private lateinit var bannerPad: View
     private lateinit var lpBannerPad: WLP
 
@@ -250,7 +249,6 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
     override fun banner(a: Alert.Notif?, tap: () -> Unit, dismiss: () -> Unit) {
         if (a == null || hiddenByLandscape) {
-            bannerSeq++
             banner.hide()
             setPadTouchable(bannerPad, lpBannerPad, false); update(bannerPad, lpBannerPad)
             return
@@ -273,39 +271,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
             setPadTouchable(bannerPad, lpBannerPad, true)
             update(bannerPad, lpBannerPad)
         }
-        val style = prefs.int(Prefs.N_STYLE)
-        val bg = prefs.int(Prefs.N_BG)
-        val color = Prefs.NOTIF_COLORS.getOrElse(prefs.int(Prefs.N_COLOR)) { android.graphics.Color.BLACK }
-        val blur = dp(prefs.int(Prefs.N_BLUR)).toFloat()
-        val seq = ++bannerSeq
-        fun go(shot: android.graphics.Bitmap?) {
-            if (seq != bannerSeq) return
-            banner.translationY = ty
-            banner.show(a, style, prefs.int(Prefs.N_TEXT).toFloat(), bg, color, prefs.int(Prefs.N_ALPHA), blur, shot)
-        }
-        if (style == 1 && bg == 1 && Build.VERSION.SDK_INT >= 30) {
-            // Blur real: capturamos solo el trozo de pantalla que queda detrás de la notificación.
-            val sw = resources.displayMetrics.widthPixels
-            val x = ((sw - w) / 2f + banner.translationX).toInt().coerceIn(0, sw - 1)
-            val y = (stageTop + ty).toInt().coerceAtLeast(0)
-            // Alto aproximado de la notificación (icono/2 líneas + márgenes) para recortar justo lo de detrás.
-            val h = ((prefs.int(Prefs.N_TEXT) * 2.45f + 10f) * resources.displayMetrics.density).toInt()
-            runCatching {
-                takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-                    override fun onSuccess(r: ScreenshotResult) {
-                        val shot = runCatching {
-                            val hw = android.graphics.Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace)
-                            val sw2 = hw!!.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-                            r.hardwareBuffer.close()
-                            val cw = minOf(w, sw2.width - x); val ch = minOf(h, sw2.height - y)
-                            android.graphics.Bitmap.createBitmap(sw2, x, y, cw, ch).also { if (it !== sw2) sw2.recycle() }
-                        }.getOrNull()
-                        go(shot)
-                    }
-                    override fun onFailure(code: Int) = go(null)
-                })
-            }.onFailure { go(null) }
-        } else go(null)
+        banner.show(a, prefs.int(Prefs.N_STYLE), prefs.int(Prefs.N_TEXT).toFloat(), prefs.int(Prefs.N_ALPHA))
     }
 
     private fun placeBubble(visible: Boolean, offsetFromCenter: Int, force: Boolean) {

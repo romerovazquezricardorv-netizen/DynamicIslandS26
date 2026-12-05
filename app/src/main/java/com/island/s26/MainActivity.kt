@@ -110,19 +110,13 @@ class MainActivity : Activity() {
             divider(this)
             slider(this, "Tamaño del texto", Prefs.N_TEXT, 9, 20)
             divider(this)
-            segmented(this, "Fondo", Prefs.N_BG, listOf("Sólido", "Blur", "Transparente"))
-            divider(this)
-            colorChips(this, "Color del fondo", Prefs.N_COLOR, Prefs.NOTIF_COLORS)
-            divider(this)
-            slider(this, "Intensidad del blur", Prefs.N_BLUR, 0, 60)
-            divider(this)
-            slider(this, "Opacidad del color (%)", Prefs.N_ALPHA, 0, 100)
+            slider(this, "Opacidad del fondo (%)", Prefs.N_ALPHA, 10, 100)
             divider(this)
             slider(this, "Segundos en pantalla", Prefs.SECS, 2, 10)
             divider(this)
             navRow(this, R.drawable.ic_bell, Ios.ORANGE, "Elegir apps") { startActivity(Intent(this@MainActivity, AppsActivity::class.java)) }
         }
-        footer(root, "Blur: difumina lo que hay detrás (tu fondo o la app), como el cristal de iPhone; con poca opacidad se ve más el blur. Mini: una pastilla pequeña bajo la cámara, sin la isla. Texto: solo las letras. Isla: la tarjeta negra como en iPhone. Al mover cualquier ajuste verás una vista previa.")
+        footer(root, "Mini: una pastilla pequeña bajo la cámara, sin la isla. Texto: solo las letras. Isla: la tarjeta negra como en iPhone. Al mover cualquier ajuste verás una vista previa.")
 
         section(root, "Destello al abrir y cerrar apps")
         card(root).apply {
@@ -360,34 +354,6 @@ class MainActivity : Activity() {
     }
 
     private val listeners = ArrayList<android.content.SharedPreferences.OnSharedPreferenceChangeListener>()
-
-    /** Fila de círculos de colores para elegir uno. */
-    private fun colorChips(card: LinearLayout, title: String, key: String, colors: List<Int>) {
-        val box = column().apply { setPadding(dp(16), dp(12), dp(12), dp(12)) }
-        box.addView(label(17f, Ios.TEXT).apply { text = title })
-        val r = row(Gravity.START or Gravity.CENTER_VERTICAL)
-        val chips = colors.mapIndexed { i, c ->
-            View(this).apply {
-                background = circleBg(c).apply { setStroke(dp(1), 0x22000000) }
-                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-                setOnClickListener { prefs.setInt(key, i) }
-            }.also { r.addView(it, lp(dp(30), dp(30)).apply { setMargins(dp(3), 0, dp(6), 0) }) }
-        }
-        fun refresh() {
-            chips.forEachIndexed { i, v ->
-                val sel = prefs.int(key) == i
-                v.foreground = if (sel) android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL; setStroke(dp(3), Ios.BLUE)
-                } else null
-                v.animate().scaleX(if (sel) 1.1f else 0.92f).scaleY(if (sel) 1.1f else 0.92f).setDuration(180).start()
-            }
-        }
-        refresh(); refreshers.add(::refresh)
-        val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, k -> if (k == key || k == null) refresh() }
-        listeners.add(l); prefs.sp.registerOnSharedPreferenceChangeListener(l)
-        box.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(r) }, lp(-1, -2).apply { topMargin = dp(10) })
-        card.addView(box)
-    }
 
     /** Control segmentado de iOS: varias opciones en una barra gris con la elegida en blanco. */
     private fun segmented(card: LinearLayout, title: String, key: String, options: List<String>) {

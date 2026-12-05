@@ -538,9 +538,45 @@ class BannerView(ctx: Context) : FrameLayout(ctx) {
 
     init { alpha = 0f; visibility = GONE; clipToPadding = false }
 
-    fun show(a: Alert.Notif, style: Int, textSp: Float, bgAlpha: Int) {
+    /**
+     * [bgMode]: 0 sólido, 1 blur (con [shot] = trozo de pantalla detrás), 2 transparente.
+     * [color] + [alphaPct]: tinte del fondo. [blurPx]: intensidad del desenfoque.
+     */
+    fun show(a: Alert.Notif, style: Int, textSp: Float, bgMode: Int, color: Int, alphaPct: Int, blurPx: Float, shot: android.graphics.Bitmap?) {
         removeAllViews()
         val d = context.resources.displayMetrics.density
+        val radius = 100 * d
+        val transparent = style == 2 || bgMode == 2
+        // Texto oscuro sobre fondos claros (blanco, gris claro…).
+        val lum = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255
+        val darkText = !transparent && lum > 0.62 && alphaPct >= 35
+        val titleColor = if (darkText) 0xFF1C1C1E.toInt() else Color.WHITE
+        val bodyColor = if (darkText) 0xFF3A3A3C.toInt() else if (transparent) Color.WHITE else 0xFFE5E5EA.toInt()
+
+        background = null
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, minOf(radius, v.height / 2f)) }
+        }
+        clipToOutline = !transparent
+        if (!transparent) {
+            if (bgMode == 1 && shot != null) {
+                addView(android.widget.ImageView(context).apply {
+                    setImageBitmap(shot); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    if (android.os.Build.VERSION.SDK_INT >= 31 && blurPx > 0.5f)
+                        setRenderEffect(android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP))
+                }, LayoutParams(-1, -1))
+            }
+            // Sin captura (o modo sólido): el tinte hace de fondo.
+            val a2 = if (bgMode == 1 && shot == null) maxOf(alphaPct, 75) else alphaPct
+            addView(View(context).apply { setBackgroundColor(Color.argb(a2 * 255 / 100, Color.red(color), Color.green(color), Color.blue(color))) }, LayoutParams(-1, -1))
+            // Borde finito como el cristal de iOS.
+            addView(View(context).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = radius; setStroke(maxOf(1, (0.7f * d).toInt()), if (darkText) 0x22000000 else 0x33FFFFFF)
+                }
+            }, LayoutParams(-1, -1))
+        }
+
         val iconSize = (textSp * 2.3f * d).toInt()
         val row = context.row().apply { setPadding((8 * d).toInt(), (5 * d).toInt(), (12 * d).toInt(), (5 * d).toInt()) }
         val icon = android.widget.ImageView(context).apply {
@@ -548,14 +584,12 @@ class BannerView(ctx: Context) : FrameLayout(ctx) {
         }
         row.addView(icon, android.widget.LinearLayout.LayoutParams(iconSize, iconSize).apply { marginEnd = (8 * d).toInt() })
         val col = context.column()
-        val shadow = style == 2
-        fun txt(t: String, sp: Float, bold: Boolean, color: Int) = context.label(sp, color, bold).apply {
-            text = t; if (shadow) setShadowLayer(4 * d, 0f, 1 * d, 0xCC000000.toInt())
+        fun txt(t: String, sp: Float, bold: Boolean, c: Int) = context.label(sp, c, bold).apply {
+            text = t; if (transparent) setShadowLayer(4 * d, 0f, 1 * d, 0xCC000000.toInt())
         }
-        col.addView(txt(a.title, textSp + 0.5f, true, Color.WHITE))
-        if (a.text.isNotBlank()) col.addView(txt(a.text, textSp, false, if (shadow) Color.WHITE else 0xFFD1D1D6.toInt()))
+        col.addView(txt(a.title, textSp + 0.5f, true, titleColor))
+        if (a.text.isNotBlank()) col.addView(txt(a.text, textSp, false, bodyColor))
         row.addView(col, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
-        background = if (style == 2) null else roundBg(Color.argb(bgAlpha * 255 / 100, 0, 0, 0), 100 * d)
         addView(row, LayoutParams(-1, -2))
         showing = true
         visibility = VISIBLE
@@ -564,7 +598,7 @@ class BannerView(ctx: Context) : FrameLayout(ctx) {
         alpha = 0f; scaleX = 0.86f; scaleY = 0.86f; translationY -= 8 * d
         pivotY = 0f
         animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(translationY + 8 * d).setDuration(380)
-            .setInterpolator(EASE).withEndAction { }.start()
+            .setInterpolator(EASE).start()
         post { onShown() }
     }
 

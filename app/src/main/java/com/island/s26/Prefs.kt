@@ -56,9 +56,16 @@ class Prefs(ctx: Context) {
         const val N_W = "notifW"
         const val N_TEXT = "notifText"
         const val N_ALPHA = "notifAlpha"
+        const val N_BG = "notifBg"         // 0 sólido, 1 blur, 2 transparente
+        const val N_COLOR = "notifColor"
+        const val N_BLUR = "notifBlur"
+        val NOTIF_COLORS = listOf(
+            0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFF8E8E93.toInt(), 0xFF0A84FF.toInt(),
+            0xFFBF5AF2.toInt(), 0xFFFF375F.toInt(), 0xFF30D158.toInt(), 0xFFFF9F0A.toInt(),
+        )
         const val BLOCKED = "blocked"
         val ACCENTS = listOf(0, 0xFFFFFFFF.toInt(), 0xFF0A84FF.toInt(), 0xFF30D158.toInt(), 0xFFBF5AF2.toInt(), 0xFFFF375F.toInt(), 0xFFFF9F0A.toInt())
-        val INTS = mapOf(FLASH to 0, FLASH_SIZE to 26, FLASH_COLOR to 0, SPEED to 1, N_STYLE to 1, N_Y to 6, N_X to 0, N_W to 250, N_TEXT to 12, N_ALPHA to 88, W to 90, H to 28, AW to 90, AH to 28, X to 0, Y to 0, SECS to 4, ACCENT to 0)
+        val INTS = mapOf(N_BG to 1, N_COLOR to 0, N_BLUR to 24, FLASH to 0, FLASH_SIZE to 26, FLASH_COLOR to 0, SPEED to 1, N_STYLE to 1, N_Y to 6, N_X to 0, N_W to 250, N_TEXT to 12, N_ALPHA to 45, W to 90, H to 28, AW to 90, AH to 28, X to 0, Y to 0, SECS to 4, ACCENT to 0)
 
         val FEATURES = listOf(
             Feature("notifs", "Notificaciones"),

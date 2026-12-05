@@ -398,11 +398,13 @@ class GooView(ctx: Context, private val island: IslandView, private val bubble: 
         val cx = bubble.translationX + r
         val cy = r
         val gap = (cx - r) - x0
-        val reach = r * 1.4f
+        // El cuello se rompe ANTES de llegar a la separación final (9dp), así en reposo
+        // la burbuja queda totalmente suelta, como en iPhone.
+        val reach = context.dp(7).toFloat()
         if (gap >= reach) return
         // Grosor del cuello: grueso cuando están pegadas, se adelgaza hasta romperse.
         val k = 1f - (gap.coerceAtLeast(0f) / reach)
-        val t = k * k * r * 1.6f
+        val t = k * k * k * r * 1.5f
         if (t < 1f) return
         val mid = (x0 + cx - r) / 2f
         path.reset()

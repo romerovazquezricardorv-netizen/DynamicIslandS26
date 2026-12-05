@@ -236,8 +236,8 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
                 // Aparece: nace pegada a la isla y se separa como una gota.
                 bubble.translationX = inside
                 bubble.alpha = 1f
-                bubble.animate().translationX(x).setStartDelay(80).setDuration(620).setInterpolator(ease).start()
-                goo.kick(900)
+                bubble.animate().translationX(x).setStartDelay(60).setDuration(700).setInterpolator(ease).start()
+                goo.kick(1000)
             }
             !visible && wasShown -> {
                 // Desaparece: vuelve hacia la isla y se funde con ella.

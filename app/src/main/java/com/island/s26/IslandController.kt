@@ -93,8 +93,10 @@ class IslandController(
             if (on && list.none { it is Item.Act && it.a.kind == a.kind && it.a.pkg == a.pkg }) list.add(Item.Act(a))
         }
         IslandState.media?.let { m ->
-            val recent = m.playing || System.currentTimeMillis() - m.pausedAt < 3 * 60_000
-            if (prefs.on("music") && recent) list.add(Item.Media(m))
+            // En pausa no se muestra (salvo que lo actives o tengas el reproductor abierto en la isla).
+            val keep = m.playing || expandedKey == "media" ||
+                (prefs.on("pausedMusic") && System.currentTimeMillis() - m.pausedAt < 3 * 60_000)
+            if (prefs.on("music") && keep) list.add(Item.Media(m))
         }
         val fg = foreground
         val locked = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
@@ -166,7 +168,7 @@ class IslandController(
 
         // Burbuja para la segunda actividad (solo en modo compacto).
         val sec = if (key.startsWith("c:")) items.getOrNull(1) else null
-        val offset = c.w / 2 + env.dp(6) + env.idleH / 2
+        val offset = c.w / 2 + env.dp(9) + env.idleH / 2
         if (sec?.key != bubbleKey) {
             bubbleKey = sec?.key
             bubble.show(sec?.let { Contents.bubble(env, it) })

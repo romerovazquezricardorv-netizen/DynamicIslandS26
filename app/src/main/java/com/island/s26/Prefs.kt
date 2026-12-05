@@ -47,6 +47,7 @@ class Prefs(ctx: Context) {
             Feature("notifs", "Notificaciones"),
             Feature("music", "Música"),
             Feature("samsungMusic", "Reproductor estilo Samsung (One UI)"),
+            Feature("pausedMusic", "Mostrar la música en pausa", def = false),
             Feature("calls", "Llamadas"),
             Feature("timers", "Temporizadores y cronómetros"),
             Feature("live", "Pedidos, viajes y marcadores en vivo"),

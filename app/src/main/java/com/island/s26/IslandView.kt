@@ -472,7 +472,7 @@ class GhostView(ctx: Context, private val island: IslandView) : View(ctx) {
         start = island.pillRect()
         visibility = VISIBLE
         anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = if (absorb) 560 else 520
+            duration = if (absorb) 600 else 520
             interpolator = LinearInterpolator()
             addUpdateListener { p = it.animatedValue as Float; invalidate() }
             addListener(object : AnimatorListenerAdapter() {
@@ -491,26 +491,44 @@ class GhostView(ctx: Context, private val island: IslandView) : View(ctx) {
         if (absorb) drawAbsorb(c, pill) else drawEmit(c, pill)
     }
 
+    private val easeY = PathInterpolator(0.55f, 0f, 0.3f, 1f)   // arranca suave y acelera hacia la isla
+    private val easeX = PathInterpolator(0.25f, 0f, 0.1f, 1f)   // se centra antes: trayectoria curva
+    private val easeM = PathInterpolator(0.3f, 0f, 0.2f, 1f)
+
+    /**
+     * Cerrar app: el icono se despega de su sitio, se vuelve una gota negra que vuela estirándose
+     * y, al acercarse, un cuello líquido la une con la isla y se funde en ella.
+     */
     private fun drawAbsorb(c: Canvas, pill: RectF) {
-        // La mancha nace un poco más pequeña (crece rápido) y luego sube encogiéndose hacia la isla.
-        val grow = easeOut.getInterpolation((p / 0.16f).coerceIn(0f, 1f))
-        val t = easeInOut.getInterpolation(p)
-        val target = pill
-        val s = lerp(0.86f, 1f, grow)
-        val bw = big.width() * s; val bh = big.height() * s
-        val from = RectF(big.centerX() - bw / 2, big.top + big.height() * 0.12f, big.centerX() + bw / 2, big.top + big.height() * 0.12f + bh)
-        blob.set(lerp(from.left, target.left, t), lerp(from.top, target.top, t), lerp(from.right, target.right, t), lerp(from.bottom, target.bottom, t))
-        paint.alpha = (255 * (p / 0.07f).coerceIn(0f, 1f)).toInt()
-        val rad = lerp(context.dp(40).toFloat(), target.height() / 2f, t).coerceAtMost(blob.height() / 2f).coerceAtMost(blob.width() / 2f)
-        c.drawRoundRect(blob, rad, rad, paint)
-        // Cuello líquido que une la mancha con la isla: más grueso cuanto más cerca.
-        val gap = blob.top - pill.bottom
-        if (gap > 0f) {
-            val k = (1f - gap / context.dp(260)).coerceIn(0f, 1f)
-            neck(c, pill, blob, rad, lerp(pill.height() * 0.42f, minOf(pill.width(), blob.width()) * 0.55f, k * k))
+        val start = big
+        val ty = easeY.getInterpolation(p)
+        val tx = easeX.getInterpolation(p)
+        val m = easeM.getInterpolation(((p - 0.74f) / 0.26f).coerceIn(0f, 1f))
+        val s0 = start.width()
+        val s = lerp(s0, pill.height() * 1.15f, Math.pow(p.toDouble(), 1.5).toFloat())
+        // Se alarga en la dirección del movimiento, como una gota al ser succionada.
+        val e = (sin(PI * minOf(p / 0.85f, 1f)).toFloat()) * 0.32f
+        val w = s * (1f - e * 0.55f); val h = s * (1f + e)
+        val cx = lerp(start.centerX(), pill.centerX(), tx)
+        val cy = lerp(start.centerY(), pill.centerY(), ty)
+        val drop = RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        blob.set(lerp(drop.left, pill.left, m), lerp(drop.top, pill.top, m), lerp(drop.right, pill.right, m), lerp(drop.bottom, pill.bottom, m))
+        val dropRad = lerp(s0 * 0.23f, minOf(w, h) / 2f, (p / 0.3f).coerceIn(0f, 1f))
+        val rad = lerp(dropRad, pill.height() / 2f, m).coerceAtMost(minOf(blob.width(), blob.height()) / 2f)
+        val black = (p / 0.32f).coerceIn(0f, 1f)
+        paint.alpha = (255 * black).toInt()
+        if (paint.alpha > 0) {
+            c.drawRoundRect(blob, rad, rad, paint)
+            val gap = blob.top - pill.bottom
+            val reach = context.dp(100).toFloat()
+            if (gap > 0f && gap < reach) {
+                val k = 1f - gap / reach
+                neck(c, pill, blob, rad, Math.pow(k.toDouble(), 1.5).toFloat() * minOf(blob.width(), pill.height()) * 0.9f)
+            }
         }
-        drawIcon(c, minOf(blob.height() * 0.5f, blob.width() * 0.5f, context.dp(64).toFloat()),
-            ((blob.height() - pill.height() * 1.1f) / (pill.height() * 1.4f)).coerceIn(0f, 1f) * paint.alpha / 255f)
+        // El icono de la app se ve al principio (encima del real) y se vuelve parte de la gota.
+        val ia = 1f - ((p - 0.12f) / 0.36f).coerceIn(0f, 1f)
+        drawIcon(c, minOf(blob.width(), blob.height()) * lerp(1f, 0.7f, p.coerceAtMost(0.5f) * 2f), ia)
     }
 
     private fun drawEmit(c: Canvas, pill: RectF) {

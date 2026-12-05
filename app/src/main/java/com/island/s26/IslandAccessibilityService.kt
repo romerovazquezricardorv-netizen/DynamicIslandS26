@@ -113,8 +113,8 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         }
         lpStage = overlayParams(touchable = false).apply {
             width = WLP.MATCH_PARENT
-            // Alto de sobra para la animación de succión (la ventana no recibe toques).
-            height = dp(560)
+            // Toda la pantalla: la gota puede salir de cualquier icono (la ventana no recibe toques).
+            height = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds.height() else resources.displayMetrics.heightPixels
         }
         wm.addView(stage, lpStage)
 
@@ -224,15 +224,44 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
     override fun placeBubble(visible: Boolean, offsetFromCenter: Int) = placeBubble(visible, offsetFromCenter, false)
 
-    override fun ghost(icon: android.graphics.drawable.Drawable?, absorb: Boolean) {
+    override fun ghost(icon: android.graphics.drawable.Drawable?, absorb: Boolean, pkg: String) {
         if (hiddenByLandscape) return
         val sw = resources.displayMetrics.widthPixels.toFloat()
-        val bw = sw * 0.62f
-        val bh = minOf(dp(420).toFloat(), sw * 0.8f)
-        val cx = sw / 2f + island.translationX
-        val big = android.graphics.RectF(cx - bw / 2f, dp(90).toFloat(), cx + bw / 2f, dp(90) + bh)
-        ghost.run(icon, big, absorb)
+        val sh = screenH().toFloat()
+        // Al cerrar, Samsung guarda la app en su icono: la gota sale justo de ahí hacia la isla.
+        val r = iconBounds(pkg)
+        val from = if (r != null && r.width() > 0) android.graphics.RectF(r).apply { offset(0f, -stageTop.toFloat()) }
+                   else dp(60).toFloat().let { s -> android.graphics.RectF(sw / 2 - s / 2, sh * 0.5f - s / 2 - stageTop, sw / 2 + s / 2, sh * 0.5f + s / 2 - stageTop) }
+        ghost.run(icon, from, absorb)
     }
+
+    private fun screenH() = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds.height() else resources.displayMetrics.heightPixels
+
+    /** Busca el icono de la app en la pantalla de inicio (por su nombre) y devuelve dónde está. */
+    private fun iconBounds(pkg: String): android.graphics.Rect? = runCatching {
+        val label = packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString().trim()
+        if (label.isEmpty()) return@runCatching null
+        val root = rootInActiveWindow ?: return@runCatching null
+        val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+        queue.add(root)
+        var best: android.graphics.Rect? = null
+        var seen = 0
+        while (queue.isNotEmpty() && seen < 600) {
+            val n = queue.removeFirst(); seen++
+            val t = (n.text ?: n.contentDescription)?.toString()?.trim()
+            if (t != null && (t.equals(label, true) || t.startsWith("$label,", true) || t.startsWith("$label ", true))) {
+                val b = android.graphics.Rect(); n.getBoundsInScreen(b)
+                if (b.width() > dp(24) && b.height() > dp(24) && n.isVisibleToUser) {
+                    // El nodo suele incluir el nombre debajo: nos quedamos con el cuadrado del icono.
+                    val s = minOf(b.width(), b.height(), dp(64))
+                    best = android.graphics.Rect(b.centerX() - s / 2, b.top + dp(4), b.centerX() + s / 2, b.top + dp(4) + s)
+                    break
+                }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        best
+    }.getOrNull()
 
     private fun placeBubble(visible: Boolean, offsetFromCenter: Int, force: Boolean) {
         if (bubbleShown) goo.kick(700)

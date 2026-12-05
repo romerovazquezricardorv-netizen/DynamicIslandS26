@@ -25,7 +25,7 @@ class IslandController(
         fun setIslandTouchable(t: Boolean)
         fun placeBubble(visible: Boolean, offsetFromCenter: Int)
         /** Efecto succión: una "ventana" negra con el icono entra (absorb) o sale (emit) de la isla. */
-        fun ghost(icon: android.graphics.drawable.Drawable?, absorb: Boolean)
+        fun ghost(icon: android.graphics.drawable.Drawable?, absorb: Boolean, pkg: String)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -79,13 +79,15 @@ class IslandController(
         val raw = if (fx) itemsRaw() else emptyList()
         // Abrir una app que tiene actividad en la isla: sale de la isla.
         val opening = raw.firstOrNull { pkgOf(it) == pkg }
-        if (opening != null && old != null) host.ghost(iconOf(opening), absorb = false)
+        if (opening != null && old != null) host.ghost(iconOf(opening), absorb = false, pkg = pkg)
         foreground = pkg
         render()
         // Cerrar esa app: se "succiona" de vuelta a la isla.
         val closing = if (old != null && old != pkg) raw.firstOrNull { pkgOf(it) == old } else null
-        if (closing != null && opening == null) host.ghost(iconOf(closing), absorb = true)
+        if (closing != null && opening == null) host.ghost(appIcon(old!!) ?: iconOf(closing), absorb = true, pkg = old)
     }
+
+    private fun appIcon(pkg: String) = runCatching { ctx.packageManager.getApplicationIcon(pkg) }.getOrNull()
 
     private fun pkgOf(i: Item) = when (i) { is Item.Media -> i.m.pkg; is Item.Act -> i.a.pkg }
 

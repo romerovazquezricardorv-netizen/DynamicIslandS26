@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Dynamic Island</string>
+    <string name="a11y_desc">Dibuja la Dynamic Island alrededor de la cámara frontal. No lee ni recopila el contenido de tu pantalla.</string>
+</resources>

@@ -288,7 +288,8 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
             val sw = resources.displayMetrics.widthPixels
             val x = ((sw - w) / 2f + banner.translationX).toInt().coerceIn(0, sw - 1)
             val y = (stageTop + ty).toInt().coerceAtLeast(0)
-            val h = (prefs.int(Prefs.N_TEXT) * 4.6f * resources.displayMetrics.density).toInt()
+            // Alto aproximado de la notificación (icono/2 líneas + márgenes) para recortar justo lo de detrás.
+            val h = ((prefs.int(Prefs.N_TEXT) * 2.45f + 10f) * resources.displayMetrics.density).toInt()
             runCatching {
                 takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                     override fun onSuccess(r: ScreenshotResult) {

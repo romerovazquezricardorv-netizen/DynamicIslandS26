@@ -602,6 +602,15 @@ class BannerView(ctx: Context) : FrameLayout(ctx) {
         post { onShown() }
     }
 
+    /** El tamaño lo marca SOLO el texto (la última vista); el blur y el color se ajustan a él. */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val content = if (childCount > 0) getChildAt(childCount - 1) else null
+        if (content == null) { super.onMeasure(widthMeasureSpec, heightMeasureSpec); return }
+        content.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val h = content.measuredHeight
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+    }
+
     fun hide() {
         if (!showing) return
         showing = false

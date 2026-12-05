@@ -92,6 +92,10 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         spring.precision = 0.001f
     }
 
+    /** Borde derecho de la píldora y su alto, en coordenadas de la ventana (para el efecto gota). */
+    fun pillRight(): Float = translationX + (width + drawW()) / 2f
+    fun pillHeight(): Float = drawH()
+
     private fun drawW() = curW * (1f + 0.10f * bump)
     private fun drawH() = curH * (1f + 0.24f * bump)
     private fun radius() = minOf(drawH() / 2f, maxRadius)
@@ -256,20 +260,63 @@ class BubbleView(ctx: Context) : FrameLayout(ctx) {
     init {
         background = circleBg(Color.BLACK)
         ovalClip()
-        alpha = 0f; scaleX = 0.4f; scaleY = 0.4f
+        alpha = 0f
     }
 
+    /** Cambia el icono. La entrada/salida (efecto gota) la anima el servicio. */
     fun show(v: View?) {
-        if (v == null) {
-            animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(200).setInterpolator(EASE).start()
-            return
-        }
+        if (v == null) return
         cur?.let { removeView(it) }
         cur = v
+        v.alpha = 0f
         addView(v, LayoutParams(-1, -1))
-        animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(EASE).start()
+        v.animate().alpha(1f).setStartDelay(120).setDuration(260).setInterpolator(EASE).start()
     }
+
+    fun clear() { cur?.let { removeView(it) }; cur = null }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean = gd.onTouchEvent(ev)
+}
+
+/**
+ * Efecto "gota" (metaball) entre la isla y la burbuja: mientras están cerca, un cuello negro
+ * las une y se estira hasta romperse, como en iPhone.
+ */
+@SuppressLint("ViewConstructor")
+class GooView(ctx: Context, private val island: IslandView, private val bubble: BubbleView) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val path = android.graphics.Path()
+    private var until = 0L
+
+    /** Redibuja durante un rato (mientras dura la animación). */
+    fun kick(ms: Long) {
+        until = maxOf(until, android.os.SystemClock.uptimeMillis() + ms)
+        postInvalidateOnAnimation()
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (android.os.SystemClock.uptimeMillis() < until) postInvalidateOnAnimation()
+        if (bubble.alpha < 0.01f || bubble.visibility != VISIBLE) return
+        val r = bubble.width / 2f
+        if (r <= 0f || island.pillHeight() > r * 2.6f) return
+        val x0 = island.pillRight()
+        val cx = bubble.translationX + r
+        val cy = r
+        val gap = (cx - r) - x0
+        val reach = r * 1.4f
+        if (gap >= reach) return
+        // Grosor del cuello: grueso cuando están pegadas, se adelgaza hasta romperse.
+        val k = 1f - (gap.coerceAtLeast(0f) / reach)
+        val t = k * k * r * 1.6f
+        if (t < 1f) return
+        val mid = (x0 + cx - r) / 2f
+        path.reset()
+        path.moveTo(x0 - r * 0.6f, cy - r * 0.8f)
+        path.quadTo(mid, cy - t / 2f, cx, cy - r * 0.95f)
+        path.lineTo(cx, cy + r * 0.95f)
+        path.quadTo(mid, cy + t / 2f, x0 - r * 0.6f, cy + r * 0.8f)
+        path.close()
+        c.drawPath(path, paint)
+    }
 }

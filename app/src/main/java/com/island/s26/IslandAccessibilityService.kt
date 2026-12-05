@@ -82,6 +82,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
     // Ventana de DIBUJO: fija (ancho de pantalla), nunca se mueve ni cambia de tamaño y no recibe toques.
     private lateinit var stage: android.widget.FrameLayout
+    private lateinit var goo: GooView
     private lateinit var lpStage: WLP
     // Ventanas de TOQUE: invisibles, del tamaño de la isla / la burbuja. Si Android anima su
     // movimiento no se nota, porque no se ven.
@@ -100,9 +101,11 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
         island = IslandView(this)
         bubble = BubbleView(this)
+        goo = GooView(this, island, bubble)
         stage = android.widget.FrameLayout(this).apply {
             clipChildren = false
             addView(island, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(goo, android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(bubble, android.widget.FrameLayout.LayoutParams(dp(prefs.height), dp(prefs.height), Gravity.TOP or Gravity.START))
         }
         lpStage = overlayParams(touchable = false).apply {
@@ -215,15 +218,38 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
     override fun placeBubble(visible: Boolean, offsetFromCenter: Int) = placeBubble(visible, offsetFromCenter, false)
 
     private fun placeBubble(visible: Boolean, offsetFromCenter: Int, force: Boolean) {
+        if (bubbleShown) goo.kick(700)
         if (!force && visible == bubbleShown && offsetFromCenter == bubbleOffset) return
-        val moved = bubbleShown && visible && offsetFromCenter != bubbleOffset
+        val wasShown = bubbleShown
         bubbleShown = visible
         bubbleOffset = offsetFromCenter
         val size = dp(prefs.height)
-        val x = resources.displayMetrics.widthPixels / 2f + island.translationX + offsetFromCenter - size / 2f
-        // La burbuja se desliza suavemente a su sitio cuando la isla cambia de ancho.
-        if (moved) bubble.animate().translationX(x).setDuration(380).setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start()
-        else bubble.translationX = x
+        val center = resources.displayMetrics.widthPixels / 2f + island.translationX
+        val x = center + offsetFromCenter - size / 2f
+        // Posición "dentro" de la isla: de ahí sale y ahí vuelve la gota.
+        val inside = center + offsetFromCenter - size * 1.6f
+        val ease = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+        bubble.animate().cancel()
+        when {
+            force -> { bubble.translationX = if (visible) x else inside; bubble.alpha = if (visible) 1f else 0f }
+            visible && !wasShown -> {
+                // Aparece: nace pegada a la isla y se separa como una gota.
+                bubble.translationX = inside
+                bubble.alpha = 1f
+                bubble.animate().translationX(x).setStartDelay(80).setDuration(620).setInterpolator(ease).start()
+                goo.kick(900)
+            }
+            !visible && wasShown -> {
+                // Desaparece: vuelve hacia la isla y se funde con ella.
+                bubble.animate().translationX(inside).setStartDelay(0).setDuration(420).setInterpolator(ease)
+                    .withEndAction { bubble.alpha = 0f; bubble.clear() }.start()
+                goo.kick(600)
+            }
+            else -> {
+                bubble.animate().translationX(x).setStartDelay(0).setDuration(420).setInterpolator(ease).start()
+                goo.kick(600)
+            }
+        }
         lpBubblePad.x = x.toInt(); lpBubblePad.y = stageTop
         lpBubblePad.width = size; lpBubblePad.height = size
         setPadTouchable(bubblePad, lpBubblePad, visible && !hiddenByLandscape)

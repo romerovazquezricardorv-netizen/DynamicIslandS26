@@ -9,7 +9,7 @@ import android.os.Looper
 import android.os.SystemClock
 
 /** Actividades en vivo (como las "Live Activities" del iPhone), por prioridad. */
-enum class Kind(val priority: Int) { INCOMING(0), CALL(1), REC(2), TIMER(3), NAV(4) }
+enum class Kind(val priority: Int) { INCOMING(0), CALL(1), REC(2), TIMER(3), LIVE(4), NAV(5) }
 
 data class LiveAct(
     val key: String,
@@ -27,6 +27,10 @@ data class LiveAct(
     val answer: PendingIntent? = null,
     val decline: PendingIntent? = null,
     val hangup: PendingIntent? = null,
+    /** Texto corto para el modo compacto ("5 min", "2 - 1", "45%"). */
+    val short: String = "",
+    /** Progreso 0..100, o -1 si no tiene. */
+    val progress: Int = -1,
 )
 
 data class MediaInfo(

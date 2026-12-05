@@ -83,7 +83,17 @@ class MainActivity : Activity() {
         }
 
         section(root, "NOTIFICACIONES")
-        card(root).apply { stepper(this, "Segundos en pantalla", Prefs.SECS, 2, 10) }
+        card(root).apply {
+            stepper(this, "Segundos en pantalla", Prefs.SECS, 2, 10)
+            divider(this)
+            navRow(this, "Elegir apps") { startActivity(android.content.Intent(this@MainActivity, AppsActivity::class.java)) }
+                .apply { text = "›"; textSize = 22f }
+        }
+
+        section(root, "COLOR DE LA MÚSICA")
+        card(root).apply { accentPicker(this) }
+        footer(root, "Automático toma el color de la carátula, como en iPhone. La isla siempre es negra para tapar la cámara.")
+        footer(root, "Pantalla siempre activa (AOD): Android no deja que ninguna app dibuje sobre ella, ni siquiera con accesibilidad. La isla sí aparece en la pantalla de bloqueo en cuanto la enciendes.")
 
         // Pruebas
         section(root, "PROBAR")
@@ -168,6 +178,33 @@ class MainActivity : Activity() {
 
     private fun divider(card: LinearLayout) {
         card.addView(View(this).apply { setBackgroundColor(DIV) }, lp(-1, 1).apply { marginStart = dp(16) })
+    }
+
+    private fun accentPicker(card: LinearLayout) {
+        val r = row(Gravity.CENTER).apply { setPadding(dp(10), dp(14), dp(10), dp(14)) }
+        val chips = ArrayList<View>()
+        fun mark() = chips.forEachIndexed { i, v ->
+            v.animate().scaleX(if (prefs.int(Prefs.ACCENT) == i) 1.15f else 0.9f).scaleY(if (prefs.int(Prefs.ACCENT) == i) 1.15f else 0.9f).setDuration(180).start()
+            v.alpha = if (prefs.int(Prefs.ACCENT) == i) 1f else 0.55f
+        }
+        Prefs.ACCENTS.forEachIndexed { i, c ->
+            val v = if (i == 0) label(11f, TEXT, bold = true).apply {
+                text = "AUTO"; gravity = Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFFFF9F0A.toInt(), 0xFFBF5AF2.toInt(), 0xFF0A84FF.toInt()),
+                ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
+                setTextColor(Color.WHITE)
+            } else View(this).apply {
+                background = circleBg(c).apply { if (c == Color.WHITE) setStroke(dp(1), DIV) }
+            }
+            v.setOnClickListener { prefs.setInt(Prefs.ACCENT, i); mark() }
+            chips.add(v)
+            r.addView(v, lp(dp(36), dp(36)).apply { setMargins(dp(5), 0, dp(5), 0) })
+        }
+        refreshers.add(::mark)
+        mark()
+        card.addView(r)
     }
 
     private fun navRow(card: LinearLayout, title: String, onClick: () -> Unit): TextView {

@@ -9,13 +9,19 @@ Isla estilo iPhone alrededor de la cámara frontal.
 | Llamada entrante | — | se abre sola: nombre, foto, colgar / contestar |
 | Llamada en curso | 📞 verde + duración | nombre, duración, colgar |
 | Temporizador / cronómetro / grabación de pantalla | ⏱ naranja + tiempo | app, título y tiempo grande |
+| Pedidos, viajes y marcadores (Uber, Rappi, DiDi, deportes, "Live updates" de Android 16) | icono de la app + minutos / marcador | detalle y barra de progreso |
 | Navegación (Maps) | flecha azul + indicación | detalle |
 | Notificaciones | tarjeta unos segundos (respeta "No molestar") | |
 | Carga / batería baja | "Cargando 85% 🔋" | |
 | Modo silencio / vibración / sonido | campana + texto | |
 | Auriculares conectados | tarjeta "Conectado" | |
 
-Si hay dos actividades a la vez (p. ej. música + temporizador), la segunda aparece en una **burbuja** al lado.
+Si hay dos actividades a la vez (p. ej. música + temporizador), la segunda se separa como una **gota** en una burbuja al lado.
+
+## Personalización
+- Color de la música (automático según la carátula o fijo)
+- Elegir qué apps muestran sus notificaciones en la isla
+- Tamaño, posición y funciones activables
 
 ## Gestos
 - **Tocar**: abre la app · **Mantener**: expande · **Deslizar arriba**: cierra

@@ -25,6 +25,8 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".AppsActivity" android:exported="false" />
+
         <!-- Dibuja la isla sobre todo (incluida la barra de estado) -->
         <service
             android:name=".IslandAccessibilityService"

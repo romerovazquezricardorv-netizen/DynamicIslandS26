@@ -126,6 +126,7 @@ class IslandNotificationService : NotificationListenerService() {
 
         val firstTime = seen.add(sbn.key)
         if (initial || sbn.isOngoing) return
+        if (sbn.packageName in Prefs(this).blocked()) return
         if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
         if (!firstTime && (n.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0) return
         if (ranking != null) {
@@ -155,6 +156,8 @@ class IslandNotificationService : NotificationListenerService() {
         val decline = ex.pi("android.declineIntent") ?: action(DECLINE)
         val hangup = ex.pi("android.hangUpIntent") ?: decline
 
+        val rawTitle = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+        val rawText = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
         val kind = when {
             cat == Notification.CATEGORY_CALL && (sbn.isOngoing || callType != 0) ->
                 if (callType == 1 || callType == 3 || answerExtra != null || (callType == 0 && !chrono && answer != null)) Kind.INCOMING
@@ -163,11 +166,25 @@ class IslandNotificationService : NotificationListenerService() {
             isRecorder(sbn) -> if (chrono) Kind.REC else return null
             cat == Notification.CATEGORY_NAVIGATION -> Kind.NAV
             cat == Notification.CATEGORY_STOPWATCH || chrono -> Kind.TIMER
+            // Reloj de Samsung: su temporizador no usa cronómetro estándar; leemos el tiempo del texto.
+            sbn.packageName in CLOCK_PKGS && TIME.containsMatchIn(rawTitle + " " + rawText) -> Kind.TIMER
+            // Pedidos y viajes (Uber, Rappi, DiDi…), marcadores y "Live Updates" de Android 16.
+            isLive(sbn) -> Kind.LIVE
             else -> return null
         }
         val person = ex.person("android.callPerson")?.name?.toString()
-        val title = person ?: ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
-        val text = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
+        val title = person ?: rawTitle
+        val text = rawText
+        val both = "$rawTitle $rawText"
+        val max = ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+        val progress = if (max > 0 && !ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)) ex.getInt(Notification.EXTRA_PROGRESS) * 100 / max else -1
+        val short = when (kind) {
+            Kind.TIMER -> if (chrono) "" else TIME.find(both)?.value ?: ""
+            Kind.LIVE -> ETA.find(both)?.let { "${it.groupValues[1]} min" }
+                ?: (if (sbn.packageName.startsWithAny(SPORTS_PKGS)) SCORE.find(both)?.let { "${it.groupValues[1]}-${it.groupValues[2]}" } else null)
+                ?: (if (progress >= 0) "$progress%" else "")
+            else -> ""
+        }
         val avatar = runCatching { n.getLargeIcon()?.loadDrawable(this) }.getOrNull()
         return LiveAct(
             key = sbn.key, pkg = sbn.packageName, kind = kind,
@@ -176,7 +193,20 @@ class IslandNotificationService : NotificationListenerService() {
             countDown = ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
             intent = n.contentIntent ?: n.fullScreenIntent,
             answer = answer, decline = decline, hangup = hangup,
+            short = short, progress = progress,
         )
+    }
+
+    private fun isLive(sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification
+        val promoted = (n.flags and 0x40000) != 0 || n.extras.getBoolean("android.requestPromotedOngoing")
+        val pkg = sbn.packageName
+        if (promoted || pkg.startsWithAny(LIVE_PKGS)) return true
+        if (pkg.startsWithAny(SPORTS_PKGS)) {
+            val t = "${n.extras.getCharSequence(Notification.EXTRA_TITLE)} ${n.extras.getCharSequence(Notification.EXTRA_TEXT)}"
+            return SCORE.containsMatchIn(t)
+        }
+        return false
     }
 
     /** Grabadora de pantalla (Samsung y otras): se muestra como punto rojo + tiempo, igual que en iPhone. */
@@ -195,6 +225,20 @@ class IslandNotificationService : NotificationListenerService() {
     companion object {
         private val ANSWER = Regex("answer|contestar|responder|aceptar|atender")
         private val DECLINE = Regex("decline|rechazar|colgar|finalizar|terminar|end|hang")
+        private val TIME = Regex("\\b\\d{1,2}:\\d{2}(:\\d{2})?\\b")
+        private val ETA = Regex("(\\d{1,3})\\s*min", RegexOption.IGNORE_CASE)
+        private val SCORE = Regex("\\b(\\d{1,3})\\s*[-–]\\s*(\\d{1,3})\\b")
+        private val CLOCK_PKGS = setOf("com.sec.android.app.clockpackage", "com.google.android.deskclock")
+        private val LIVE_PKGS = listOf(
+            "com.ubercab", "com.grability.rappi", "com.rappi", "com.didiglobal", "com.xiaojukeji", "com.cabify",
+            "com.mercadolibre", "sinet.startup.inDriver", "com.dd.doordash", "com.pedidosya", "br.com.brainweb.ifood",
+            "com.global.foodpanda", "com.amazon.mShop", "com.waze",
+        )
+        private val SPORTS_PKGS = listOf(
+            "com.espn", "com.onefootball", "com.mobilefootie", "com.fotmob", "com.sofascore", "com.livescore",
+            "com.google.android.googlequicksearchbox", "com.theathletic",
+        )
+        private fun String.startsWithAny(list: List<String>) = list.any { startsWith(it) }
     }
 }
 

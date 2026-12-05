@@ -83,6 +83,7 @@ class IslandController(
             val on = when (a.kind) {
                 Kind.INCOMING, Kind.CALL -> prefs.on("calls")
                 Kind.TIMER, Kind.REC -> prefs.on("timers")
+                Kind.LIVE -> prefs.on("live")
                 Kind.NAV -> prefs.on("nav")
             }
             if (on && list.none { it is Item.Act && it.a.kind == a.kind && it.a.pkg == a.pkg }) list.add(Item.Act(a))

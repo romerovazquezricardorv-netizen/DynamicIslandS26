@@ -13,6 +13,17 @@ class Prefs(ctx: Context) {
     fun setOn(k: String, v: Boolean) = sp.edit().putBoolean(k, v).apply()
     fun reset() = sp.edit().clear().apply()
 
+    /** Apps cuyas notificaciones NO se muestran en la isla. */
+    fun blocked(): Set<String> = sp.getStringSet(BLOCKED, emptySet()) ?: emptySet()
+    fun setAllowed(pkg: String, allowed: Boolean) {
+        val s = blocked().toMutableSet()
+        if (allowed) s.remove(pkg) else s.add(pkg)
+        sp.edit().putStringSet(BLOCKED, s).apply()
+    }
+
+    /** Color de acento de la música: 0 = automático (del disco). */
+    fun accent(auto: Int): Int = ACCENTS.getOrNull(int(ACCENT))?.takeIf { int(ACCENT) > 0 } ?: auto
+
     val width: Int get() = int(W)
     val height: Int get() = int(H)
     val offsetX: Int get() = int(X)
@@ -27,13 +38,17 @@ class Prefs(ctx: Context) {
         const val X = "offX"
         const val Y = "offY"
         const val SECS = "notifSecs"
-        val INTS = mapOf(W to 90, H to 28, X to 0, Y to 0, SECS to 4)
+        const val ACCENT = "accent"
+        const val BLOCKED = "blocked"
+        val ACCENTS = listOf(0, 0xFFFFFFFF.toInt(), 0xFF0A84FF.toInt(), 0xFF30D158.toInt(), 0xFFBF5AF2.toInt(), 0xFFFF375F.toInt(), 0xFFFF9F0A.toInt())
+        val INTS = mapOf(W to 90, H to 28, X to 0, Y to 0, SECS to 4, ACCENT to 0)
 
         val FEATURES = listOf(
             Feature("notifs", "Notificaciones"),
             Feature("music", "Música"),
             Feature("calls", "Llamadas"),
             Feature("timers", "Temporizadores y cronómetros"),
+            Feature("live", "Pedidos, viajes y marcadores en vivo"),
             Feature("nav", "Navegación (Maps)"),
             Feature("battery", "Carga y batería baja"),
             Feature("ringer", "Modo silencio / vibración"),

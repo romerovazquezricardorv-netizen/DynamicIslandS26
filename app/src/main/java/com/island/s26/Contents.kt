@@ -38,6 +38,7 @@ sealed class Item(val key: String, val priority: Int) {
 
 /** Texto corto para el modo compacto: tiempo, o un texto breve (nunca frases largas). */
 fun chronoText(a: LiveAct): String = when {
+    !a.chrono && a.short.isNotEmpty() -> a.short
     !a.chrono -> a.title.trim().takeIf { it.length <= 8 } ?: ""
     a.countDown -> fmtTime(a.whenMs - System.currentTimeMillis() + 999)
     else -> fmtTime(System.currentTimeMillis() - a.whenMs)
@@ -52,6 +53,7 @@ object Contents {
         Kind.TIMER -> R.drawable.ic_timer to Col.ORANGE
         Kind.NAV -> R.drawable.ic_nav to Col.BLUE
         Kind.REC -> R.drawable.ic_rec to Col.RED
+        Kind.LIVE -> R.drawable.ic_bolt to Col.GREEN
     }
 
     // ------------------------------------------------------------ compacto
@@ -116,12 +118,14 @@ object Contents {
                 val art = artView(e.ctx, m.lead * 0.3f)
                 val wave = WaveView(e.ctx)
                 frame(e, compactKey(i), art, m.lead, m.lead, wave, (m.lead * 1.05f).toInt(), (m.lead * 0.72f).toInt()) {
-                    IslandState.media?.let { md -> setArt(art, md); wave.color = md.color; wave.playing = md.playing }
+                    IslandState.media?.let { md -> setArt(art, md); wave.color = e.prefs.accent(md.color); wave.playing = md.playing }
                 }
             }
             is Item.Act -> {
                 val (res, tint) = kindIcon(i.a.kind)
-                val icon = e.ctx.tinted(res, tint)
+                val icon = if (i.a.kind == Kind.LIVE && i.a.appIcon != null)
+                    ImageView(e.ctx).apply { setImageDrawable(i.a.appIcon); roundCorners(m.lead * 0.28f) }
+                else e.ctx.tinted(res, tint)
                 val now = chronoText(i.a)
                 val sample = if (!i.a.chrono) now else if (now.length > 5) "0:00:00" else "00:00"
                 val (txt, measured) = sideText(e, tint, sample, end = true)
@@ -137,7 +141,9 @@ object Contents {
 
     fun bubble(e: Env, i: Item): View = when (i) {
         is Item.Media -> artView(e.ctx, 0f).apply { ovalClip(); IslandState.media?.let { setArt(this, it) } }
-        is Item.Act -> kindIcon(i.a.kind).let { (res, tint) ->
+        is Item.Act -> if (i.a.kind == Kind.LIVE && i.a.appIcon != null) ImageView(e.ctx).apply {
+            setImageDrawable(i.a.appIcon); val p = (e.idleH * 0.18f).toInt(); setPadding(p, p, p, p)
+        } else kindIcon(i.a.kind).let { (res, tint) ->
             e.ctx.tinted(res, tint).apply { val p = (e.idleH * 0.22f).toInt(); setPadding(p, p, p, p) }
         }
     }
@@ -204,7 +210,8 @@ object Contents {
                 setArt(art, md)
                 if (title.text != md.title) title.text = md.title
                 if (artist.text != md.artist) artist.text = md.artist
-                wave.color = md.color
+                wave.color = e.prefs.accent(md.color)
+                seek.color = e.prefs.accent(Color.WHITE)
                 wave.playing = md.playing
                 play.setRes(if (md.playing) R.drawable.ic_pause else R.drawable.ic_play)
                 prog.visibility = if (md.duration > 0) View.VISIBLE else View.INVISIBLE
@@ -289,7 +296,9 @@ object Contents {
         val app = ctx.label(12f, Col.GRAY)
         val title = ctx.label(16f, bold = true)
         val text = ctx.label(13f, Col.LIGHT)
+        val bar = SeekView(ctx).apply { interactive = false }
         c.addView(app); c.addView(title, lp(-2, -2).apply { topMargin = e.dp(2) }); c.addView(text, lp(-2, -2).apply { topMargin = e.dp(2) })
+        c.addView(bar, lp(-1, e.dp(14)).apply { topMargin = e.dp(4) })
         r.addView(c, lp(0, -2, 1f))
         val big = ctx.label(30f).apply { tabular(); typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) }
         r.addView(big, lp(-2, -2).apply { marginStart = e.dp(8) })
@@ -299,13 +308,17 @@ object Contents {
                 app.text = a.appName; title.text = a.title; text.text = a.text
                 text.visibility = if (a.text.isBlank()) View.GONE else View.VISIBLE
                 big.setTextColor(kindIcon(a.kind).second)
-                big.visibility = if (a.chrono) View.VISIBLE else View.GONE
-                if (a.chrono) big.text = chronoText(a)
+                val bigText = if (a.chrono) chronoText(a) else a.short
+                big.visibility = if (bigText.isNotEmpty()) View.VISIBLE else View.GONE
+                big.text = bigText
+                bar.visibility = if (a.progress >= 0) View.VISIBLE else View.GONE
+                bar.color = kindIcon(a.kind).second
+                if (a.progress >= 0) bar.fraction = a.progress / 100f
             }
             Unit
         }
         bind()
-        return Content("e:$key", r, e.expW, e.dp(88), bind)
+        return Content("e:$key", r, e.expW, e.dp(96), bind)
     }
 
     // ------------------------------------------------------------ avisos

@@ -99,6 +99,8 @@ class SeekView(ctx: Context) : View(ctx) {
         private set
     var onSeek: ((Float) -> Unit)? = null
     var onDrag: ((Float) -> Unit)? = null
+    /** false = solo muestra progreso (no se puede arrastrar). */
+    var interactive = true
 
     override fun onDraw(c: Canvas) {
         val th = (if (dragging) 10f else 6f) * d
@@ -111,6 +113,7 @@ class SeekView(ctx: Context) : View(ctx) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!interactive) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { dragging = true; parent?.requestDisallowInterceptTouchEvent(true); fraction = e.x / width; onDrag?.invoke(fraction) }
             MotionEvent.ACTION_MOVE -> { fraction = e.x / width; onDrag?.invoke(fraction) }

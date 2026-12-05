@@ -21,14 +21,14 @@ import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams as WLP
 import android.view.accessibility.AccessibilityEvent
-import android.widget.FrameLayout
+import android.view.inputmethod.InputMethodManager
 
 /** Dibuja la isla y la burbuja por encima de todo, y escucha batería, modo silencio y auriculares. */
 class IslandAccessibilityService : AccessibilityService(), IslandController.Host {
 
     private lateinit var wm: WindowManager
     private lateinit var prefs: Prefs
-    private lateinit var islandBox: FrameLayout
+    private lateinit var islandBox: IslandView
     private lateinit var island: IslandView
     private lateinit var bubble: BubbleView
     private lateinit var lpI: WLP
@@ -88,9 +88,14 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         prefs = Prefs(this)
 
         island = IslandView(this)
-        islandBox = FrameLayout(this).apply { clipChildren = false; addView(island) }
-        lpI = overlayParams()
-        island.onWindowSize = { w, h -> lpI.width = w; lpI.height = h; update(islandBox, lpI) }
+        islandBox = island
+        lpI = overlayParams().apply { flags = flags or WLP.FLAG_WATCH_OUTSIDE_TOUCH }
+        island.onWindowSize = { w, h ->
+            // Misma paridad que la pantalla para que la píldora quede centrada al píxel.
+            val sw = resources.displayMetrics.widthPixels
+            lpI.width = w + (sw - w).mod(2); lpI.height = h
+            update(islandBox, lpI)
+        }
         wm.addView(islandBox, lpI)
 
         bubble = BubbleView(this)
@@ -185,7 +190,29 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
     private fun batteryPct() = (getSystemService(BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    private var lastPkg: String? = null
+    private val homePkgs by lazy {
+        packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+            .map { it.activityInfo.packageName }.toSet()
+    }
+    private val keyboardPkgs by lazy {
+        runCatching { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).enabledInputMethodList.map { it.packageName }.toSet() }
+            .getOrDefault(emptySet())
+    }
+
+    /** Detecta cuando abres o cierras una app para el efecto "succión". */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName || pkg == "com.android.systemui" || pkg in keyboardPkgs) return
+        val prev = lastPkg
+        lastPkg = pkg
+        if (prev == null || prev == pkg || !prefs.on("appAnim")) return
+        val toHome = pkg in homePkgs
+        val fromHome = prev in homePkgs
+        if (toHome && !fromHome) controller?.absorb()
+        else if (fromHome && !toHome) controller?.release()
+    }
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {

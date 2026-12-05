@@ -27,7 +27,7 @@ class Prefs(ctx: Context) {
         const val X = "offX"
         const val Y = "offY"
         const val SECS = "notifSecs"
-        val INTS = mapOf(W to 84, H to 26, X to 0, Y to 0, SECS to 4)
+        val INTS = mapOf(W to 90, H to 28, X to 0, Y to 0, SECS to 4)
 
         val FEATURES = listOf(
             Feature("notifs", "Notificaciones"),
@@ -39,6 +39,7 @@ class Prefs(ctx: Context) {
             Feature("ringer", "Modo silencio / vibración"),
             Feature("headphones", "Auriculares conectados"),
             Feature("showIdle", "Mostrar la isla cuando está vacía"),
+            Feature("appAnim", "Efecto succión al abrir/cerrar apps"),
             Feature("hideLandscape", "Ocultar en horizontal (vídeos, juegos)"),
         )
     }

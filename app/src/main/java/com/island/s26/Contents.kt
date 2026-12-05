@@ -22,7 +22,8 @@ class Env(
     val poke: () -> Unit,
 ) {
     fun dp(v: Number) = ctx.dp(v)
-    val idleW get() = dp(prefs.width)
+    /** Siempre forma de píldora (nunca un círculo), como en iPhone. */
+    val idleW get() = maxOf(dp(prefs.width), (idleH * 2.4f).toInt())
     val idleH get() = dp(prefs.height)
     val expW get() = ctx.resources.displayMetrics.widthPixels - dp(18)
 }
@@ -61,13 +62,13 @@ object Contents {
 
     fun compactKey(i: Item) = when (i) {
         is Item.Media -> "c:media"
-        is Item.Act -> "c:${i.key}:${chronoText(i.a).length}"
+        is Item.Act -> "c:${i.key}:${if (chronoText(i.a).length > 5) 1 else 0}"
     }
 
     /** Izquierda + derecha de la cámara, simétrico para que la cámara quede en el centro. */
     private fun frame(e: Env, key: String, lead: View, lw: Int, lh: Int, trail: View, tw: Int, th: Int, bind: () -> Unit): Content {
         val m = M(e)
-        val side = maxOf(lw, tw) + m.pad + e.dp(8)
+        val side = maxOf(lw, tw) + m.pad + e.dp(6)
         val f = FrameLayout(e.ctx)
         f.addView(lead, FrameLayout.LayoutParams(lw, lh, Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = m.pad })
         f.addView(trail, FrameLayout.LayoutParams(tw, th, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = m.pad + e.dp(3) })
@@ -89,7 +90,7 @@ object Contents {
             text = sample
         }
         val w = (t.paint.measureText(sample.replace(Regex("\\d"), "0")) + e.dp(2)).toInt()
-            .coerceAtMost((e.idleW * 1.2f).toInt())
+            .coerceAtMost(e.dp(150))
         return t to w
     }
 
@@ -119,7 +120,9 @@ object Contents {
             is Item.Act -> {
                 val (res, tint) = kindIcon(i.a.kind)
                 val icon = e.ctx.tinted(res, tint)
-                val (txt, tw) = sideText(e, tint, chronoText(i.a), end = true)
+                val now = chronoText(i.a)
+                val sample = if (!i.a.chrono) now else if (now.length > 5) "0:00:00" else "00:00"
+                val (txt, tw) = sideText(e, tint, sample, end = true)
                 frame(e, compactKey(i), icon, m.lead, m.lead, txt, tw, m.h) {
                     IslandState.acts[i.key]?.let { txt.text = chronoText(it) }
                 }

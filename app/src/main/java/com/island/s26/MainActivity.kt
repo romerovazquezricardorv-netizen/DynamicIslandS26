@@ -21,6 +21,15 @@ import android.widget.TextView
 class MainActivity : Activity() {
 
     private lateinit var prefs: Prefs
+
+    // Paleta beige clara
+    private val BG = 0xFFF4EEE3.toInt()
+    private val CARD = 0xFFFFFCF6.toInt()
+    private val FILL = 0xFFEDE4D6.toInt()
+    private val DIV = 0xFFE8DFD1.toInt()
+    private val TEXT = 0xFF2B241D.toInt()
+    private val SUB = 0xFF8B8176.toInt()
+    private val ACCENT = 0xFFA87B4F.toInt()
     private lateinit var notifRow: TextView
     private lateinit var a11yRow: TextView
     private val refreshers = ArrayList<() -> Unit>()
@@ -28,10 +37,17 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        window.decorView.setBackgroundColor(BG)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.setSystemBarsAppearance(
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+            )
+        }
         val root = column().apply { setPadding(dp(16), dp(56), dp(16), dp(40)) }
 
-        root.addView(label(34f, bold = true).apply { text = "Dynamic Island" })
-        root.addView(label(14f, Col.GRAY).apply {
+        root.addView(label(34f, TEXT, bold = true).apply { text = "Dynamic Island" })
+        root.addView(label(14f, SUB).apply {
             maxLines = 4
             text = "Toca la isla para abrir la app · Mantén pulsado para expandir · Desliza hacia arriba para cerrar · Mantén pulsada la isla vacía para volver aquí."
         }, lp(-1, -2).apply { topMargin = dp(6) })
@@ -104,7 +120,7 @@ class MainActivity : Activity() {
         }, lp(-1, dp(48)).apply { topMargin = dp(24) })
 
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(BG)
             isFillViewport = true
             addView(root)
         })
@@ -121,7 +137,7 @@ class MainActivity : Activity() {
 
     private fun setStatus(t: TextView, on: Boolean) {
         t.text = if (on) "Activado ✓" else "Activar ›"
-        t.setTextColor(if (on) Col.GREEN else Col.BLUE)
+        t.setTextColor(if (on) Col.GREEN else ACCENT)
     }
 
     private fun demoAct(key: String, kind: Kind, title: String, whenMs: Long, countDown: Boolean) = LiveAct(
@@ -137,26 +153,27 @@ class MainActivity : Activity() {
     private fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
 
     private fun section(root: LinearLayout, title: String) {
-        root.addView(label(13f, Col.GRAY).apply { text = title }, lp(-1, -2).apply { topMargin = dp(28); bottomMargin = dp(8); marginStart = dp(16) })
+        root.addView(label(13f, SUB).apply { text = title }, lp(-1, -2).apply { topMargin = dp(28); bottomMargin = dp(8); marginStart = dp(16) })
     }
 
     private fun footer(root: LinearLayout, text: String) {
-        root.addView(label(13f, Col.GRAY).apply { this.text = text; maxLines = 4 }, lp(-1, -2).apply { topMargin = dp(8); marginStart = dp(16); marginEnd = dp(16) })
+        root.addView(label(13f, SUB).apply { this.text = text; maxLines = 4 }, lp(-1, -2).apply { topMargin = dp(8); marginStart = dp(16); marginEnd = dp(16) })
     }
 
     private fun card(root: LinearLayout) = column().apply {
-        background = roundBg(Col.CARD, dp(14).toFloat())
+        background = roundBg(CARD, dp(16).toFloat())
+        elevation = dp(1).toFloat()
         root.addView(this, lp(-1, -2))
     }
 
     private fun divider(card: LinearLayout) {
-        card.addView(View(this).apply { setBackgroundColor(0xFF38383A.toInt()) }, lp(-1, 1).apply { marginStart = dp(16) })
+        card.addView(View(this).apply { setBackgroundColor(DIV) }, lp(-1, 1).apply { marginStart = dp(16) })
     }
 
     private fun navRow(card: LinearLayout, title: String, onClick: () -> Unit): TextView {
         val r = row().apply { setPadding(dp(16), dp(14), dp(16), dp(14)); isClickable = true; setOnClickListener { onClick() } }
-        r.addView(label(17f).apply { text = title }, lp(0, -2, 1f))
-        val status = label(16f, Col.BLUE)
+        r.addView(label(17f, TEXT).apply { text = title }, lp(0, -2, 1f))
+        val status = label(16f, ACCENT)
         r.addView(status)
         card.addView(r)
         return status
@@ -164,10 +181,10 @@ class MainActivity : Activity() {
 
     private fun toggle(card: LinearLayout, f: Prefs.Feature) {
         val r = row().apply { setPadding(dp(16), dp(8), dp(12), dp(8)) }
-        r.addView(label(16f).apply { text = f.label; maxLines = 2 }, lp(0, -2, 1f))
+        r.addView(label(16f, TEXT).apply { text = f.label; maxLines = 2 }, lp(0, -2, 1f))
         val sw = Switch(this).apply {
             thumbTintList = ColorStateList.valueOf(Color.WHITE)
-            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Col.GREEN, 0xFF39393D.toInt()))
+            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Col.GREEN, 0xFFDCD3C5.toInt()))
             isChecked = prefs.on(f.key)
             setOnCheckedChangeListener { _, v -> prefs.setOn(f.key, v) }
         }
@@ -179,16 +196,17 @@ class MainActivity : Activity() {
     private fun stepper(card: LinearLayout, title: String, key: String, min: Int, max: Int) {
         val box = column().apply { setPadding(dp(16), dp(12), dp(12), dp(8)) }
         val head = row()
-        head.addView(label(16f).apply { text = title }, lp(0, -2, 1f))
-        val value = label(16f, Col.GRAY).apply { tabular() }
+        head.addView(label(16f, TEXT).apply { text = title }, lp(0, -2, 1f))
+        val value = label(16f, SUB).apply { tabular() }
         head.addView(value)
         box.addView(head)
 
         val ctl = row()
         val seek = SeekBar(this).apply {
             this.max = max - min
-            progressTintList = ColorStateList.valueOf(Col.BLUE)
-            thumbTintList = ColorStateList.valueOf(Color.WHITE)
+            progressTintList = ColorStateList.valueOf(ACCENT)
+            progressBackgroundTintList = ColorStateList.valueOf(0xFFD9CFBF.toInt())
+            thumbTintList = ColorStateList.valueOf(ACCENT)
         }
         fun refresh() {
             val v = prefs.int(key)
@@ -210,19 +228,19 @@ class MainActivity : Activity() {
         card.addView(box)
     }
 
-    private fun round(t: String, onClick: () -> Unit) = label(22f).apply {
+    private fun round(t: String, onClick: () -> Unit) = label(22f, TEXT).apply {
         text = t
         gravity = Gravity.CENTER
-        background = circleBg(Col.FILL)
+        background = circleBg(FILL)
         layoutParams = lp(dp(40), dp(40))
         isClickable = true
         setOnClickListener { onClick() }
     }
 
-    private fun pill(t: String, color: Int = Color.WHITE, onClick: () -> Unit) = label(15f, color).apply {
+    private fun pill(t: String, color: Int = TEXT, onClick: () -> Unit) = label(15f, color).apply {
         text = t
         gravity = Gravity.CENTER
-        background = roundBg(Col.FILL, dp(12).toFloat())
+        background = roundBg(FILL, dp(12).toFloat())
         isClickable = true
         setOnClickListener {
             animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).withEndAction { animate().scaleX(1f).scaleY(1f).setDuration(150).start() }.start()

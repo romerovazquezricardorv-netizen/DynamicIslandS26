@@ -44,6 +44,7 @@ class IslandController(
         island.tapAction = ::onTap
         island.longAction = ::onLong
         island.swipeUpAction = ::dismiss
+        island.outsideAction = { if (expandedKey != null || alert is Alert.Notif) dismiss() }
         bubble.tapAction = { secondary()?.let(::openItem) }
         bubble.longAction = { secondary()?.let { expandedKey = it.key; poke(); render() } }
         IslandState.onChange = { render() }
@@ -56,6 +57,12 @@ class IslandController(
         IslandState.onAlert = null
         main.removeCallbacksAndMessages(null)
     }
+
+    /** Una app se cerró y volviste al inicio: la isla la "succiona". */
+    fun absorb() { if (!hidden) island.pulse(1f) }
+
+    /** Se abrió una app: pequeño impulso. */
+    fun release() { if (!hidden) island.pulse(0.55f) }
 
     fun setHidden(h: Boolean) { hidden = h; if (!h) { current = null; bubbleKey = null; render() } }
 
@@ -130,7 +137,7 @@ class IslandController(
         val k = current?.key ?: return
         when {
             k == "idle" -> Unit
-            k.startsWith("a:") -> { (alert as? Alert.Notif)?.let { open(it.intent, null) }; dismiss() }
+            k.startsWith("a:") -> { (alert as? Alert.Notif)?.let { island.pulse(0.8f); open(it.intent, null) }; dismiss() }
             k.startsWith("e:") -> {
                 val it = itemFor(k.removePrefix("e:")) ?: return
                 openItem(it)
@@ -177,9 +184,12 @@ class IslandController(
         render()
     }
 
-    private fun openItem(i: Item) = when (i) {
-        is Item.Media -> open(i.m.intent, i.m.pkg)
-        is Item.Act -> open(i.a.intent, i.a.pkg)
+    private fun openItem(i: Item) {
+        island.pulse(0.8f)
+        when (i) {
+            is Item.Media -> open(i.m.intent, i.m.pkg)
+            is Item.Act -> open(i.a.intent, i.a.pkg)
+        }
     }
 
     private fun open(pi: PendingIntent?, pkg: String?) {

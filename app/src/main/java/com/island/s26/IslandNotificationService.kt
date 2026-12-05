@@ -162,16 +162,31 @@ class IslandNotificationService : NotificationListenerService() {
 
         val rawTitle = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
         val rawText = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
+        // Todos los textos que puede traer la notificación (Samsung pone el tiempo en sitios distintos).
+        val extraText = listOfNotNull(
+            ex.getCharSequence(Notification.EXTRA_SUB_TEXT), ex.getCharSequence(Notification.EXTRA_INFO_TEXT),
+            ex.getCharSequence(Notification.EXTRA_BIG_TEXT), ex.getCharSequence(Notification.EXTRA_SUMMARY_TEXT),
+            ex.getCharSequence(Notification.EXTRA_TITLE_BIG), ex.getCharSequence("android.shortCriticalText"),
+            n.tickerText,
+        ).joinToString(" ") + " " + (ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.joinToString(" ") ?: "")
+        if (sbn.isOngoing) Diag.add(
+            "${sbn.packageName}\ncat=${cat} canal=${n.channelId} crono=$chrono abajo=${ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN)}\n" +
+            "título=\"$rawTitle\" texto=\"$rawText\"\nextra=\"${extraText.trim()}\"\nacciones=${actions.joinToString { it.title ?: "" }}\n" +
+            "when=${(n.`when` - System.currentTimeMillis()) / 1000}s vista=${if (n.contentView != null || n.bigContentView != null) "propia" else "estándar"}"
+        )
         val kind = when {
             cat == Notification.CATEGORY_CALL && (sbn.isOngoing || callType != 0) ->
                 if (callType == 1 || callType == 3 || answerExtra != null || (callType == 0 && !chrono && answer != null)) Kind.INCOMING
                 else Kind.CALL
             !sbn.isOngoing -> return null
-            isRecorder(sbn) -> if (chrono) Kind.REC else return null
+            // Grabación de pantalla: punto rojo + tiempo (lo contamos nosotros si no trae cronómetro).
+            isRecorder(sbn) -> Kind.REC
             cat == Notification.CATEGORY_NAVIGATION -> Kind.NAV
             cat == Notification.CATEGORY_STOPWATCH || chrono -> Kind.TIMER
             // Reloj de Samsung: su temporizador no usa cronómetro estándar; leemos el tiempo del texto.
-            sbn.packageName in CLOCK_PKGS && TIME.containsMatchIn(rawTitle + " " + rawText) -> Kind.TIMER
+            sbn.packageName in CLOCK_PKGS && TIME.containsMatchIn("$rawTitle $rawText $extraText") -> Kind.TIMER
+            // Reloj de Samsung sin tiempo en texto (usa una vista propia): igual es su temporizador/cronómetro.
+            sbn.packageName in CLOCK_PKGS && CLOCK_HINT.containsMatchIn("$rawTitle $rawText ${n.channelId} ${actions.joinToString(" ") { it.title ?: "" }}".lowercase()) -> Kind.TIMER
             // Pedidos y viajes (Uber, Rappi, DiDi…), marcadores y "Live Updates" de Android 16.
             isLive(sbn) -> Kind.LIVE
             else -> return null
@@ -179,7 +194,7 @@ class IslandNotificationService : NotificationListenerService() {
         val person = ex.person("android.callPerson")?.name?.toString()
         val title = person ?: rawTitle
         val text = rawText
-        val both = "$rawTitle $rawText"
+        val both = "$rawTitle $rawText $extraText"
         val max = ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
         val progress = if (max > 0 && !ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)) ex.getInt(Notification.EXTRA_PROGRESS) * 100 / max else -1
         val short = when (kind) {
@@ -197,8 +212,21 @@ class IslandNotificationService : NotificationListenerService() {
         var whenMs = n.`when`
         var countDown = ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN)
         var shortTxt = short
+        if (kind == Kind.REC && !chrono) {
+            // Sin cronómetro: contamos desde que apareció la grabación.
+            whenMs = clockBase.getOrPut(sbn.key) { System.currentTimeMillis() }
+            liveChrono = true; countDown = false; shortTxt = ""
+        }
         if (kind == Kind.TIMER && !chrono) {
             val m = TIME.find(both)
+            if (m == null) {
+                // Sin texto de tiempo: si "when" apunta al futuro es el fin del temporizador; si no, el inicio.
+                val now = System.currentTimeMillis()
+                val w = n.`when`
+                if (w > now + 1500 && w - now < 24 * 3600_000L) { whenMs = w; countDown = true; liveChrono = true }
+                else { whenMs = clockBase.getOrPut(sbn.key) { if (w in (now - 24 * 3600_000L)..now) w else now }; countDown = false; liveChrono = true }
+                shortTxt = ""
+            }
             if (m != null) {
                 val parts = m.value.split(":").map { it.toLong() }
                 val secs = if (parts.size == 3) parts[0] * 3600 + parts[1] * 60 + parts[2] else parts[0] * 60 + parts[1]
@@ -264,6 +292,7 @@ class IslandNotificationService : NotificationListenerService() {
     companion object {
         private val ANSWER = Regex("answer|contestar|responder|aceptar|atender")
         private val DECLINE = Regex("decline|rechazar|colgar|finalizar|terminar|end|hang")
+        private val CLOCK_HINT = Regex("timer|temporizador|stopwatch|cron[oó]metro|parcial|lap|pausar|reanudar|restante")
         private val TIMER_WORDS = Regex("timer|temporizador|restante|remaining")
         private val STOPWATCH_WORDS = Regex("stopwatch|cron[oó]metro|parcial|lap")
         private val PAUSED_WORDS = Regex("reanudar|resume|continuar|pausad|paused")

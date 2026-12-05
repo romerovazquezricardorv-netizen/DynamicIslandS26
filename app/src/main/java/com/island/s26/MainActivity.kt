@@ -132,6 +132,12 @@ class MainActivity : Activity() {
                 buttonRow(this, name, Ios.BLUE, fn)
             }
         }
+
+        section(root, "Diagnóstico")
+        card(root).apply {
+            buttonRow(this, "Ver notificaciones detectadas", Ios.BLUE) { showDiag() }
+        }
+        footer(root, "Si el temporizador u otra app no sale en la isla: ponlo en marcha, vuelve aquí, toca esto y mándale una captura a quien te ayuda.")
         footer(root, "Pantalla siempre activa (AOD): Android no deja que ninguna app dibuje sobre ella. La isla aparece en la pantalla de bloqueo al encenderla.")
 
         card(root).apply {
@@ -157,6 +163,24 @@ class MainActivity : Activity() {
     private fun setStatus(t: TextView, on: Boolean) {
         t.text = if (on) "Activado" else "Desactivado"
         t.setTextColor(if (on) Ios.SUB else Ios.RED)
+    }
+
+    private fun showDiag() {
+        val txt = Diag.text()
+        val tv = label(12f, Ios.TEXT).apply {
+            maxLines = 400; text = txt; setTextIsSelectable(true)
+            typeface = android.graphics.Typeface.MONOSPACE
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Notificaciones permanentes")
+            .setView(ScrollView(this).apply { addView(tv) })
+            .setPositiveButton("Copiar") { _, _ ->
+                (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("diagnóstico", txt))
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
     }
 
     private fun demoAct(key: String, kind: Kind, title: String, whenMs: Long, countDown: Boolean) = LiveAct(

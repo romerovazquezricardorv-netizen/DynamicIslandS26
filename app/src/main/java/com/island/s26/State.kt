@@ -8,6 +8,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 
+/** Registro para diagnóstico: las últimas notificaciones permanentes que vio la app. */
+object Diag {
+    val log = ArrayDeque<String>()
+    fun add(s: String) { synchronized(log) { log.addFirst(s); while (log.size > 12) log.removeLast() } }
+    fun text(): String = synchronized(log) { if (log.isEmpty()) "Aún no se ha visto ninguna notificación permanente." else log.joinToString("\n\n") }
+}
+
 /** Actividades en vivo (como las "Live Activities" del iPhone), por prioridad. */
 enum class Kind(val priority: Int) { INCOMING(0), CALL(1), REC(2), TIMER(3), LIVE(4), NAV(5) }
 

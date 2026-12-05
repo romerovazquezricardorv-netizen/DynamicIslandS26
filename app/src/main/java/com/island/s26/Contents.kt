@@ -502,10 +502,12 @@ object Contents {
     /** Aviso de mensaje compacto y discreto: icono, nombre y una línea de texto. */
     private fun notifCard(e: Env, a: Alert.Notif, key: String): Content {
         val ctx = e.ctx
-        val h = e.dp(56)
-        val r = ctx.row().apply { setPadding(e.dp(10), 0, e.dp(16), 0) }
+        // La parte de arriba queda libre para la cámara; el texto va justo debajo, sin taparse.
+        val cam = e.baseH
+        val h = cam + e.dp(50)
+        val r = ctx.row().apply { setPadding(e.dp(12), cam, e.dp(16), e.dp(4)) }
         val icon = ImageView(ctx).apply { setImageDrawable(a.icon); scaleType = ImageView.ScaleType.CENTER_CROP; ovalClip() }
-        r.addView(icon, lp(e.dp(38), e.dp(38)).apply { marginEnd = e.dp(10) })
+        r.addView(icon, lp(e.dp(34), e.dp(34)).apply { marginEnd = e.dp(10) })
         val c = ctx.column()
         val top = ctx.row()
         top.addView(ctx.label(14f, bold = true).apply { text = a.title }, lp(0, -2, 1f))
@@ -513,6 +515,6 @@ object Contents {
         c.addView(top)
         if (a.text.isNotBlank()) c.addView(ctx.label(13f, Col.LIGHT).apply { text = a.text }, lp(-2, -2).apply { topMargin = e.dp(1) })
         r.addView(c, lp(0, -2, 1f))
-        return Content(key, r, minOf(e.expW, e.dp(340)), h)
+        return Content(key, r, minOf(e.expW, e.dp(320)), h)
     }
 }

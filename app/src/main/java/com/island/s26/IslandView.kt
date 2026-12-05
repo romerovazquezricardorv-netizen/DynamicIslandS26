@@ -57,6 +57,8 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
     var longAction: () -> Unit = {}
     var swipeUpAction: () -> Unit = {}
     var outsideAction: () -> Unit = {}
+    /** Deslizar a los lados: +1 = siguiente (dedo a la izquierda), -1 = anterior. Devuelve si cambió algo. */
+    var swipeHAction: (Int) -> Boolean = { false }
     var onTargetRect: (RectF) -> Unit = {}
 
     private val maxRadius = ctx.dp(40).toFloat()
@@ -115,7 +117,17 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         return RectF(l, 0f, l + w1, h1)
     }
 
-    fun show(c: Content) {
+    private var pages = 0
+    private var page = 0
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** Puntitos de página cuando hay varias actividades (modo tarjetas). */
+    fun setPages(n: Int, i: Int) {
+        if (n == pages && i == page) return
+        pages = n; page = i; invalidate()
+    }
+
+    fun show(c: Content, dir: Int = 0) {
         val first = !initialized
         initialized = true
         w0 = curW; h0 = curH
@@ -127,23 +139,30 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         onTargetRect(targetRect())
         if (first) {
             spring.snap(1f)
-            swap(c, true)
+            swap(c, true, 0)
             return
         }
         // La ventana es fija y nunca se mueve: solo cambia el dibujo, así Android no mete
         // sus propias animaciones de ventana (eso era el "rebote" lateral).
         spring.snap(0f)
         spring.animateTo(1f)
-        swap(c, false)
+        swap(c, false, dir)
     }
 
-    private fun swap(c: Content, instant: Boolean) {
+    private fun swap(c: Content, instant: Boolean, dir: Int) {
         val old = contentView
         if (old === c.view) return
+        val shift = context.dp(70).toFloat()
         if (old != null) {
             old.animate().cancel()
-            old.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setStartDelay(0).setDuration(140)
-                .setInterpolator(LinearInterpolator()).withEndAction { removeView(old) }.start()
+            if (dir != 0) {
+                // Tarjetas: la actual se va hacia atrás y al lado.
+                old.animate().alpha(0f).scaleX(0.86f).scaleY(0.86f).translationX(-dir * shift).setStartDelay(0).setDuration(300)
+                    .setInterpolator(EASE).withEndAction { removeView(old) }.start()
+            } else {
+                old.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setStartDelay(0).setDuration(140)
+                    .setInterpolator(LinearInterpolator()).withEndAction { removeView(old) }.start()
+            }
         }
         val v = c.view
         (v.parent as? ViewGroup)?.removeView(v)
@@ -151,10 +170,18 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         contentView = v
         if (instant) return
         v.alpha = 0f
-        v.scaleX = 0.96f; v.scaleY = 0.96f
         v.pivotX = c.w / 2f
         v.pivotY = if (c.h > context.dp(60)) 0f else c.h / 2f
-        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(90).setDuration(340).setInterpolator(EASE).start()
+        if (dir != 0) {
+            // La nueva entra desde el lado del dedo.
+            v.translationX = dir * shift
+            v.scaleX = 0.94f; v.scaleY = 0.94f
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).setStartDelay(40).setDuration(420).setInterpolator(EASE).start()
+        } else {
+            v.translationX = 0f
+            v.scaleX = 0.96f; v.scaleY = 0.96f
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(90).setDuration(340).setInterpolator(EASE).start()
+        }
         // Como en iOS: el contenido entra desenfocado y se enfoca mientras la isla llega a su tamaño.
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             ValueAnimator.ofFloat(14f, 0f).apply {
@@ -221,6 +248,18 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
+        if (pages > 1 && curH > context.dp(70)) {
+            computeRect()
+            val r = context.dp(2.5f).toFloat()
+            val gap = context.dp(9).toFloat()
+            val cy = rect.bottom - context.dp(7)
+            var x = rect.centerX() - (pages - 1) * gap / 2f
+            val a = ((curH - context.dp(70)) / context.dp(30)).coerceIn(0f, 1f)
+            for (i in 0 until pages) {
+                dot.color = Color.WHITE; dot.alpha = ((if (i == page) 230 else 90) * a).toInt()
+                canvas.drawCircle(x, cy, r, dot); x += gap
+            }
+        }
         if (outlined) {
             computeRect()
             val i = stroke.strokeWidth / 2
@@ -229,11 +268,51 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         }
     }
 
+    private val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var dragging = false
+    private var vt: android.view.VelocityTracker? = null
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_MOVE && !dragging) {
+            val dx = ev.x - downX; val dy = ev.y - downY
+            if (abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.4f) { dragging = true; return true }
+        }
+        return dragging
+    }
+
+    private fun dragTo(dx: Float) {
+        // Sigue al dedo con resistencia, como una tarjeta.
+        val v = contentView ?: return
+        val damped = dx * 0.45f
+        v.translationX = damped
+        val k = (abs(damped) / width.coerceAtLeast(1)).coerceAtMost(0.3f)
+        v.alpha = 1f - k * 1.2f
+        v.scaleX = 1f - k * 0.25f; v.scaleY = v.scaleX
+    }
+
+    private fun endDrag(dx: Float) {
+        dragging = false
+        vt?.computeCurrentVelocity(1000)
+        val vx = vt?.xVelocity ?: 0f
+        vt?.recycle(); vt = null
+        val go = abs(dx) > context.dp(36) || abs(vx) > 900f
+        val dir = if ((if (abs(dx) > context.dp(10)) dx else vx) < 0) 1 else -1
+        if (go && swipeHAction(dir)) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            return
+        }
+        contentView?.animate()?.translationX(0f)?.alpha(1f)?.scaleX(1f)?.scaleY(1f)?.setStartDelay(0)?.setDuration(380)?.setInterpolator(EASE)?.start()
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) { outsideAction(); return true }
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             computeRect()
             if (!rect.contains(ev.x, ev.y)) { outsideAction(); return true }
+            downX = ev.x; downY = ev.y; dragging = false
+            vt?.recycle(); vt = android.view.VelocityTracker.obtain()
             pivotX = width / 2f
             pivotY = curH / 2f
             val s = if (curH < context.dp(60)) 0.95f else 0.985f
@@ -242,11 +321,26 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
             animate().scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(EASE).start()
         }
+        vt?.addMovement(ev)
         return super.dispatchTouchEvent(ev)
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(ev: MotionEvent): Boolean = gd.onTouchEvent(ev)
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        val dx = ev.x - downX
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging && abs(dx) > slop * 1.5f && abs(dx) > abs(ev.y - downY) * 1.4f) {
+                    dragging = true
+                    gd.onTouchEvent(MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL })
+                }
+                if (dragging) { dragTo(dx); return true }
+            }
+            MotionEvent.ACTION_UP -> if (dragging) { endDrag(dx); return true }
+            MotionEvent.ACTION_CANCEL -> if (dragging) { vt?.clear(); endDrag(0f); return true }
+        }
+        return gd.onTouchEvent(ev)
+    }
 }
 
 /** El circulito al lado de la isla cuando hay dos actividades a la vez (como en iPhone). */

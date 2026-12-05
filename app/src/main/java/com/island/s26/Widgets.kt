@@ -102,13 +102,57 @@ class SeekView(ctx: Context) : View(ctx) {
     /** false = solo muestra progreso (no se puede arrastrar). */
     var interactive = true
 
+    /** Estilo One UI: la parte reproducida es una onda que se mueve mientras suena. */
+    var wavy = false
+    var playing = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    private var amp = 0f
+    private var phase = 0f
+    private var lastT = 0L
+    private val path = android.graphics.Path()
+
     override fun onDraw(c: Canvas) {
+        if (wavy) { drawWavy(c); return }
         val th = (if (dragging) 10f else 6f) * d
         val top = height / 2f - th / 2
         p.color = 0x40FFFFFF
         c.drawRoundRect(0f, top, width.toFloat(), top + th, th / 2, th / 2, p)
         p.color = color
         c.drawRoundRect(0f, top, (width * fraction).coerceAtLeast(th), top + th, th / 2, th / 2, p)
+    }
+
+    private fun drawWavy(c: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        val dt = if (lastT == 0L) 0f else ((now - lastT) / 1000f).coerceAtMost(0.05f)
+        lastT = now
+        val targetAmp = if (playing && !dragging) 1f else 0f
+        amp += (targetAmp - amp) * (dt * 8f).coerceAtMost(1f)
+        if (playing) phase += dt * 6f
+        val cy = height / 2f
+        val sw = 3f * d
+        val x = width * fraction
+        val gap = 6f * d
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = sw
+        // Lo que falta: línea recta tenue.
+        p.color = 0x4DFFFFFF
+        if (x + gap < width - sw) c.drawLine(x + gap, cy, width - sw / 2, cy, p)
+        // Lo reproducido: onda.
+        p.color = color
+        val end = (x - gap).coerceAtLeast(sw / 2)
+        if (end > sw / 2) {
+            path.reset()
+            val a = 3.2f * d * amp
+            val k = (2 * Math.PI / (22f * d)).toFloat()
+            var px = sw / 2
+            path.moveTo(px, cy + a * sin(px * k - phase))
+            while (px < end) { px = minOf(px + 2f, end); path.lineTo(px, cy + a * sin(px * k - phase)) }
+            c.drawPath(path, p)
+        }
+        // Marcador vertical (como en One UI).
+        p.style = Paint.Style.FILL
+        val th = (if (dragging) 22f else 16f) * d
+        c.drawRoundRect(x - 2f * d, cy - th / 2, x + 2f * d, cy + th / 2, 2f * d, 2f * d, p)
+        if (amp > 0.01f || playing) postInvalidateOnAnimation() else lastT = 0L
     }
 
     @SuppressLint("ClickableViewAccessibility")

@@ -19,6 +19,7 @@ Isla estilo iPhone alrededor de la cámara frontal.
 Si hay dos actividades a la vez (p. ej. música + temporizador), la segunda se separa como una **gota** en una burbuja al lado.
 
 ## Personalización
+- Reproductor estilo Samsung One UI (carátula de fondo, barra ondulada y salida de audio) o estilo iPhone
 - Color de la música (automático según la carátula o fijo)
 - Elegir qué apps muestran sus notificaciones en la isla
 - Tamaño, posición y funciones activables
@@ -26,6 +27,7 @@ Si hay dos actividades a la vez (p. ej. música + temporizador), la segunda se s
 ## Gestos
 - **Tocar**: abre la app · **Mantener**: expande · **Deslizar arriba**: cierra
 - **Mantener la isla vacía**: abre los ajustes
+- **Deslizar a izquierda/derecha**: cambia entre actividades (música, temporizador, pedidos…) con efecto de tarjetas; en modo expandido aparecen puntitos de página
 
 ## Descarga
 Pestaña **Releases** del repositorio → `DynamicIsland.apk`.

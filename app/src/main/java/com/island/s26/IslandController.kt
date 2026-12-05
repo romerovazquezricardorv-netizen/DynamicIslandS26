@@ -35,6 +35,9 @@ class IslandController(
     private var alertSeq = 0
     private var hidden = false
     private var ticking = false
+    /** Actividad elegida al deslizar (va primero en la isla). */
+    private var selKey: String? = null
+    private var navDir = 0
 
     private val tick = Runnable { ticking = false; render() }
     private val endAlert = Runnable { alert = null; render() }
@@ -44,6 +47,7 @@ class IslandController(
         island.tapAction = ::onTap
         island.longAction = ::onLong
         island.swipeUpAction = ::dismiss
+        island.swipeHAction = ::swipe
         island.outsideAction = { if (expandedKey != null || alert is Alert.Notif) dismiss() }
         bubble.tapAction = { secondary()?.let(::openItem) }
         bubble.longAction = { secondary()?.let { expandedKey = it.key; poke(); render() } }
@@ -100,7 +104,31 @@ class IslandController(
                 pkg == fg && !(i is Item.Act && i.a.kind == Kind.INCOMING)
             }
         }
-        return list.sortedBy { it.priority }
+        val sorted = list.sortedBy { it.priority }
+        // La que elegiste deslizando va primero (salvo una llamada entrante).
+        val sel = sorted.firstOrNull { it.key == selKey }
+        if (sel == null || sorted.first().let { it is Item.Act && it.a.kind == Kind.INCOMING }) return sorted
+        return listOf(sel) + sorted.filter { it !== sel }
+    }
+
+    /** Deslizar la isla a los lados: cambia de actividad (como las tarjetas de la Now Bar). */
+    private fun swipe(dir: Int): Boolean {
+        val k = current?.key ?: return false
+        if (k.startsWith("a:")) { dismiss(); return true }
+        val list = items().sortedBy { it.priority }
+        if (list.size < 2) return false
+        val curKey = when {
+            k.startsWith("e:") -> k.removePrefix("e:")
+            else -> items().firstOrNull()?.key
+        }
+        val idx = list.indexOfFirst { it.key == curKey }.coerceAtLeast(0)
+        val next = list[((idx + dir) % list.size + list.size) % list.size]
+        if (next.key == curKey) return false
+        selKey = next.key
+        if (expandedKey != null) { expandedKey = next.key; poke() }
+        navDir = dir
+        render()
+        return true
     }
 
     private fun secondary(): Item? = items().getOrNull(1)
@@ -124,7 +152,13 @@ class IslandController(
         }
 
         val cur = current
-        val c = if (cur == null || cur.key != key) build().also { current = it; island.show(it) } else cur.also { it.bind() }
+        val dir = navDir.also { navDir = 0 }
+        val c = if (cur == null || cur.key != key) build().also { current = it; island.show(it, dir) } else cur.also { it.bind() }
+        // Puntitos de página en modo expandido si hay varias actividades.
+        val pageList = items.sortedBy { it.priority }
+        if (exp != null && incoming == null && al == null && pageList.size > 1)
+            island.setPages(pageList.size, pageList.indexOfFirst { it.key == exp.key })
+        else island.setPages(0, 0)
 
         val visible = key != "idle" || prefs.on("showIdle")
         island.setShown(visible)

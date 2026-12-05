@@ -46,6 +46,7 @@ class Prefs(ctx: Context) {
         val FEATURES = listOf(
             Feature("notifs", "Notificaciones"),
             Feature("music", "Música"),
+            Feature("samsungMusic", "Reproductor estilo Samsung (One UI)"),
             Feature("calls", "Llamadas"),
             Feature("timers", "Temporizadores y cronómetros"),
             Feature("live", "Pedidos, viajes y marcadores en vivo"),

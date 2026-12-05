@@ -161,7 +161,127 @@ object Contents {
 
     private fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
 
+    /** Nombre de la salida de audio (auriculares Bluetooth, etc.) como en el reproductor de Samsung. */
+    private fun output(ctx: Context): Pair<Int, String> {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val ext = setOf(
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_HEADSET, 26, 27,
+        )
+        val d = runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in ext } }.getOrNull()
+        return if (d != null) R.drawable.ic_headphones to (d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Auriculares")
+               else R.drawable.ic_speaker to "Este teléfono"
+    }
+
+    private val labels = HashMap<String, Pair<CharSequence, android.graphics.drawable.Drawable?>>()
+    private fun appInfo(ctx: Context, pkg: String) = labels.getOrPut(pkg) {
+        val pm = ctx.packageManager
+        runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)) }.getOrDefault("") to runCatching { pm.getApplicationIcon(pkg) }.getOrNull()
+    }
+
+    /** Reproductor como el de One UI (Now Bar / panel de Samsung): carátula de fondo, onda y salida de audio. */
+    private fun expMediaSamsung(e: Env): Content {
+        val ctx = e.ctx
+        val h = e.dp(212)
+        val root = FrameLayout(ctx)
+        val bg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        if (android.os.Build.VERSION.SDK_INT >= 31)
+            bg.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(70f, 70f, android.graphics.Shader.TileMode.CLAMP))
+        root.addView(bg, FrameLayout.LayoutParams(-1, -1))
+        root.addView(View(ctx).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x8C000000.toInt(), 0x73000000, 0xB3000000.toInt()),
+            )
+        }, FrameLayout.LayoutParams(-1, -1))
+
+        val col = ctx.column().apply { setPadding(e.dp(20), e.dp(16), e.dp(20), e.dp(10)) }
+        root.addView(col, FrameLayout.LayoutParams(-1, -1))
+
+        // Fila superior: app + salida de audio.
+        val top = ctx.row()
+        val appIcon = ImageView(ctx)
+        val appName = ctx.label(12f, 0xCCFFFFFF.toInt())
+        top.addView(appIcon, lp(e.dp(16), e.dp(16)).apply { marginEnd = e.dp(6) })
+        top.addView(appName, lp(0, -2, 1f))
+        val (outRes, outName) = output(ctx)
+        val chip = ctx.row().apply { background = roundBg(0x33FFFFFF, e.dp(13).toFloat()); setPadding(e.dp(8), e.dp(4), e.dp(10), e.dp(4)) }
+        chip.addView(ctx.tinted(outRes, Color.WHITE), lp(e.dp(14), e.dp(14)).apply { marginEnd = e.dp(5) })
+        chip.addView(ctx.label(12f).apply { text = outName; maxWidth = e.dp(130) })
+        chip.setOnClickListener {
+            runCatching { ctx.startActivity(android.content.Intent("com.android.settings.panel.action.MEDIA_OUTPUT").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+        top.addView(chip)
+        col.addView(top)
+
+        // Título, artista y carátula.
+        val mid = ctx.row()
+        val texts = ctx.column()
+        val title = ctx.label(18f, bold = true)
+        val artist = ctx.label(14f, 0xB3FFFFFF.toInt())
+        texts.addView(title); texts.addView(artist, lp(-2, -2).apply { topMargin = e.dp(2) })
+        mid.addView(texts, lp(0, -2, 1f))
+        val art = artView(ctx, e.dp(10).toFloat())
+        mid.addView(art, lp(e.dp(50), e.dp(50)).apply { marginStart = e.dp(12) })
+        col.addView(mid, lp(-1, -2).apply { topMargin = e.dp(12) })
+
+        // Barra ondulada + tiempos.
+        val seek = SeekView(ctx).apply { wavy = true }
+        col.addView(seek, lp(-1, e.dp(26)).apply { topMargin = e.dp(8) })
+        val times = ctx.row()
+        val pos = ctx.label(11f, 0xB3FFFFFF.toInt()).apply { tabular() }
+        val dur = ctx.label(11f, 0xB3FFFFFF.toInt()).apply { tabular(); gravity = Gravity.END }
+        times.addView(pos, lp(0, -2, 1f)); times.addView(dur, lp(0, -2, 1f))
+        col.addView(times)
+
+        // Controles.
+        val tc = { IslandState.media?.controller?.transportControls }
+        val ctr = ctx.row(Gravity.CENTER)
+        val prev = ctx.circleButton(R.drawable.ic_prev, Color.TRANSPARENT, Color.WHITE, 46, 10) { tc()?.skipToPrevious(); e.poke() }
+        val play = ctx.circleButton(R.drawable.ic_pause, 0x33FFFFFF, Color.WHITE, 52, 13) {
+            if (IslandState.media?.playing == true) tc()?.pause() else tc()?.play(); e.poke()
+        }
+        val next = ctx.circleButton(R.drawable.ic_next, Color.TRANSPARENT, Color.WHITE, 46, 10) { tc()?.skipToNext(); e.poke() }
+        ctr.addView(prev); ctr.addView(ctx.space(e.dp(36))); ctr.addView(play); ctr.addView(ctx.space(e.dp(36))); ctr.addView(next)
+        col.addView(ctr, lp(-1, -2))
+
+        fun showTimes(p: Long, d: Long) { pos.text = fmtTime(p); dur.text = fmtTime(d) }
+        seek.onDrag = { f -> e.poke(); val d = IslandState.media?.duration ?: 0L; showTimes((d * f).toLong(), d) }
+        seek.onSeek = { f ->
+            val md = IslandState.media
+            if (md != null && md.duration > 0) md.controller?.transportControls?.seekTo((md.duration * f).toLong())
+            e.poke()
+        }
+
+        val bind = {
+            IslandState.media?.let { md ->
+                setArt(art, md)
+                if (bg.tag !== md.art) { bg.tag = md.art; bg.setImageBitmap(md.art); if (md.art == null) bg.setBackgroundColor(0xFF1C1C1E.toInt()) }
+                val (n, ic) = appInfo(ctx, md.pkg)
+                if (appName.text != n) appName.text = n
+                if (appIcon.tag !== ic) { appIcon.tag = ic; appIcon.setImageDrawable(ic) }
+                if (title.text != md.title) title.text = md.title
+                if (artist.text != md.artist) artist.text = md.artist
+                seek.color = e.prefs.accent(Color.WHITE)
+                seek.playing = md.playing
+                play.setRes(if (md.playing) R.drawable.ic_pause else R.drawable.ic_play)
+                val has = md.duration > 0
+                seek.visibility = if (has) View.VISIBLE else View.INVISIBLE
+                times.visibility = seek.visibility
+                if (!seek.dragging && has) {
+                    val p = md.currentPos().coerceIn(0L, md.duration)
+                    seek.fraction = p.toFloat() / md.duration
+                    showTimes(p, md.duration)
+                }
+            }
+            Unit
+        }
+        bind()
+        return Content("e:media", root, e.expW, h, bind)
+    }
+
     private fun expMedia(e: Env): Content {
+        if (e.prefs.on("samsungMusic")) return expMediaSamsung(e)
         val ctx = e.ctx
         val col = ctx.column().apply { setPadding(e.dp(20), e.dp(20), e.dp(20), e.dp(12)) }
 

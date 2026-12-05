@@ -499,16 +499,20 @@ object Contents {
         return Content(key, r, minOf(e.expW, e.dp(320)), e.dp(68))
     }
 
+    /** Aviso de mensaje compacto y discreto: icono, nombre y una línea de texto. */
     private fun notifCard(e: Env, a: Alert.Notif, key: String): Content {
         val ctx = e.ctx
-        val r = ctx.row().apply { setPadding(e.dp(14), 0, e.dp(18), 0) }
-        val icon = ImageView(ctx).apply { setImageDrawable(a.icon); scaleType = ImageView.ScaleType.CENTER_CROP; roundCorners(e.dp(12).toFloat()) }
-        r.addView(icon, lp(e.dp(46), e.dp(46)).apply { marginEnd = e.dp(12) })
+        val h = e.dp(56)
+        val r = ctx.row().apply { setPadding(e.dp(10), 0, e.dp(16), 0) }
+        val icon = ImageView(ctx).apply { setImageDrawable(a.icon); scaleType = ImageView.ScaleType.CENTER_CROP; ovalClip() }
+        r.addView(icon, lp(e.dp(38), e.dp(38)).apply { marginEnd = e.dp(10) })
         val c = ctx.column()
-        c.addView(ctx.label(12f, Col.GRAY).apply { text = a.app })
-        c.addView(ctx.label(15f, bold = true).apply { text = a.title }, lp(-2, -2).apply { topMargin = e.dp(2) })
-        if (a.text.isNotBlank()) c.addView(ctx.label(14f, Col.LIGHT).apply { text = a.text }, lp(-2, -2).apply { topMargin = e.dp(2) })
+        val top = ctx.row()
+        top.addView(ctx.label(14f, bold = true).apply { text = a.title }, lp(0, -2, 1f))
+        top.addView(ctx.label(11f, Col.GRAY).apply { text = a.app }, lp(-2, -2).apply { marginStart = e.dp(8) })
+        c.addView(top)
+        if (a.text.isNotBlank()) c.addView(ctx.label(13f, Col.LIGHT).apply { text = a.text }, lp(-2, -2).apply { topMargin = e.dp(1) })
         r.addView(c, lp(0, -2, 1f))
-        return Content(key, r, e.expW, e.dp(80))
+        return Content(key, r, minOf(e.expW, e.dp(340)), h)
     }
 }

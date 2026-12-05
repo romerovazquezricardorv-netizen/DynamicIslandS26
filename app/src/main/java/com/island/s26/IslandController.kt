@@ -25,7 +25,7 @@ class IslandController(
         fun setIslandTouchable(t: Boolean)
         fun placeBubble(visible: Boolean, offsetFromCenter: Int)
         /** Efecto succión: una "ventana" negra con el icono entra (absorb) o sale (emit) de la isla. */
-        fun ghost(icon: android.graphics.drawable.Drawable?, absorb: Boolean, pkg: String)
+        fun ghost(color: Int, absorb: Boolean)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -79,22 +79,21 @@ class IslandController(
         val raw = if (fx) itemsRaw() else emptyList()
         // Abrir una app que tiene actividad en la isla: sale de la isla.
         val opening = raw.firstOrNull { pkgOf(it) == pkg }
-        if (opening != null && old != null) host.ghost(iconOf(opening), absorb = false, pkg = pkg)
+        if (opening != null && old != null) host.ghost(colorOf(opening), absorb = false)
         foreground = pkg
         render()
         // Cerrar esa app: se "succiona" de vuelta a la isla.
         val closing = if (old != null && old != pkg) raw.firstOrNull { pkgOf(it) == old } else null
-        if (closing != null && opening == null) host.ghost(appIcon(old!!) ?: iconOf(closing), absorb = true, pkg = old)
+        if (closing != null && opening == null) host.ghost(colorOf(closing), absorb = true)
     }
 
-    private fun appIcon(pkg: String) = runCatching { ctx.packageManager.getApplicationIcon(pkg) }.getOrNull()
+    /** Color del destello: el de la carátula o el de la actividad (naranja temporizador, verde llamada…). */
+    private fun colorOf(i: Item): Int = when (i) {
+        is Item.Media -> prefs.accent(i.m.color)
+        is Item.Act -> Contents.kindIcon(i.a.kind).second
+    }
 
     private fun pkgOf(i: Item) = when (i) { is Item.Media -> i.m.pkg; is Item.Act -> i.a.pkg }
-
-    private fun iconOf(i: Item): android.graphics.drawable.Drawable? = when (i) {
-        is Item.Media -> i.m.art?.let { android.graphics.drawable.BitmapDrawable(ctx.resources, it) }
-        is Item.Act -> i.a.appIcon
-    } ?: runCatching { ctx.packageManager.getApplicationIcon(pkgOf(i)) }.getOrNull()
 
     private fun itemsRaw(): List<Item> = items(ignoreForeground = true)
 

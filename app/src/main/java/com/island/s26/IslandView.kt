@@ -230,11 +230,11 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
      * Efecto "succión": la isla se hincha y vuelve con un pequeño rebote,
      * como cuando una app entra o sale de ella en iPhone.
      */
-    fun pulse(amount: Float) {
+    fun pulse(amount: Float, ms: Long = 900) {
         if (!initialized) return
         bumpAnim?.cancel()
         bumpAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 900
+            duration = ms
             interpolator = LinearInterpolator()
             addUpdateListener {
                 // Se hincha y vuelve con una sola curva suave, sin temblores.
@@ -444,168 +444,70 @@ class GooView(ctx: Context, private val island: IslandView, private val bubble: 
 }
 
 /**
- * Efecto "succión" con fusión tipo gota (metaball), como en iPhone:
- *  - Al cerrar una app con actividad: una mancha negra con su icono sube, se une a la isla con
- *    un cuello líquido y es absorbida por ella. Nada se desvanece: termina fundida con la píldora.
- *  - Al abrirla: una gota se estira hacia abajo desde la isla, el cuello se rompe y la gota
- *    se encoge hasta desaparecer.
+ * "Destello de fusión" (al cerrar o abrir una app con actividad):
+ * la isla se ilumina por dentro con un brillo rápido y una onda de luz del color de la
+ * actividad sale de su borde y se disuelve, mientras la píldora se hincha un poco y vuelve.
  */
 @SuppressLint("ViewConstructor")
 class GhostView(ctx: Context, private val island: IslandView) : View(ctx) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-    private val blob = RectF()
-    private val path = android.graphics.Path()
-    private val clip = android.graphics.Path()
-    private var big = RectF()
-    private var start = RectF()
-    private var icon: android.graphics.drawable.Drawable? = null
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val r = RectF()
+    private var color = Color.WHITE
     private var absorb = true
     private var p = 0f
     private var anim: ValueAnimator? = null
-    private val bounds = android.graphics.Rect()
 
-    fun run(icon: android.graphics.drawable.Drawable?, big: RectF, absorb: Boolean) {
+    fun run(color: Int, absorb: Boolean) {
         anim?.cancel()
-        this.icon = icon?.constantState?.newDrawable()?.mutate() ?: icon
+        this.color = color
         this.absorb = absorb
-        this.big = big
-        start = island.pillRect()
         visibility = VISIBLE
+        island.pulse(if (absorb) 0.42f else 0.28f, 560)
         anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = if (absorb) 600 else 520
+            duration = 720
             interpolator = LinearInterpolator()
             addUpdateListener { p = it.animatedValue as Float; invalidate() }
             addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(a: Animator) { if (anim === a) { visibility = GONE; this@GhostView.icon = null } }
+                override fun onAnimationEnd(a: Animator) { if (anim === a) visibility = GONE }
             })
             start()
         }
     }
 
-    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
-    private val easeInOut = PathInterpolator(0.45f, 0f, 0.15f, 1f)
-    private val easeOut = PathInterpolator(0.2f, 0f, 0f, 1f)
+    private val out = PathInterpolator(0.1f, 0.6f, 0.2f, 1f)
 
     override fun onDraw(c: Canvas) {
         val pill = island.pillRect()
-        if (absorb) drawAbsorb(c, pill) else drawEmit(c, pill)
-    }
-
-    private val easeY = PathInterpolator(0.55f, 0f, 0.3f, 1f)   // arranca suave y acelera hacia la isla
-    private val easeX = PathInterpolator(0.25f, 0f, 0.1f, 1f)   // se centra antes: trayectoria curva
-    private val easeM = PathInterpolator(0.3f, 0f, 0.2f, 1f)
-
-    /**
-     * Cerrar app: el icono se despega de su sitio, se vuelve una gota negra que vuela estirándose
-     * y, al acercarse, un cuello líquido la une con la isla y se funde en ella.
-     */
-    private fun drawAbsorb(c: Canvas, pill: RectF) {
-        val start = big
-        val ty = easeY.getInterpolation(p)
-        val tx = easeX.getInterpolation(p)
-        val m = easeM.getInterpolation(((p - 0.74f) / 0.26f).coerceIn(0f, 1f))
-        val s0 = start.width()
-        val s = lerp(s0, pill.height() * 1.15f, Math.pow(p.toDouble(), 1.5).toFloat())
-        // Se alarga en la dirección del movimiento, como una gota al ser succionada.
-        val e = (sin(PI * minOf(p / 0.85f, 1f)).toFloat()) * 0.32f
-        val w = s * (1f - e * 0.55f); val h = s * (1f + e)
-        val cx = lerp(start.centerX(), pill.centerX(), tx)
-        val cy = lerp(start.centerY(), pill.centerY(), ty)
-        val drop = RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
-        blob.set(lerp(drop.left, pill.left, m), lerp(drop.top, pill.top, m), lerp(drop.right, pill.right, m), lerp(drop.bottom, pill.bottom, m))
-        val dropRad = lerp(s0 * 0.23f, minOf(w, h) / 2f, (p / 0.3f).coerceIn(0f, 1f))
-        val rad = lerp(dropRad, pill.height() / 2f, m).coerceAtMost(minOf(blob.width(), blob.height()) / 2f)
-        val black = (p / 0.32f).coerceIn(0f, 1f)
-        paint.alpha = (255 * black).toInt()
-        if (paint.alpha > 0) {
-            c.drawRoundRect(blob, rad, rad, paint)
-            val gap = blob.top - pill.bottom
-            val reach = context.dp(100).toFloat()
-            if (gap > 0f && gap < reach) {
-                val k = 1f - gap / reach
-                neck(c, pill, blob, rad, Math.pow(k.toDouble(), 1.5).toFloat() * minOf(blob.width(), pill.height()) * 0.9f)
-            }
-        }
-        // El icono de la app se ve al principio (encima del real) y se vuelve parte de la gota.
-        val ia = 1f - ((p - 0.12f) / 0.36f).coerceIn(0f, 1f)
-        drawIcon(c, minOf(blob.width(), blob.height()) * lerp(1f, 0.7f, p.coerceAtMost(0.5f) * 2f), ia)
-    }
-
-    private fun drawEmit(c: Canvas, pill: RectF) {
-        paint.alpha = 255
-        // 0-0,55: la gota se estira hacia abajo; 0,55-1: cae un poco y se encoge hasta cero.
-        val d = pill.height() * 1.35f
-        val drop = context.dp(64).toFloat()
-        val a = easeInOut.getInterpolation((p / 0.55f).coerceIn(0f, 1f))
-        val b = easeOut.getInterpolation(((p - 0.55f) / 0.45f).coerceIn(0f, 1f))
-        val size = lerp(d, 0f, b)
-        val cy = lerp(start.centerY(), pill.bottom + drop, a) + context.dp(18) * b
-        val w = lerp(start.width() * 0.7f, size, a).let { if (b > 0f) size else it }
-        val h = lerp(start.height(), size, a).let { if (b > 0f) size else it }
-        if (w < 1f || h < 1f) return
-        blob.set(pill.centerX() - w / 2, cy - h / 2, pill.centerX() + w / 2, cy + h / 2)
-        c.drawRoundRect(blob, h / 2, h / 2, paint)
-        val gap = blob.top - pill.bottom
-        val reach = context.dp(34).toFloat()
-        if (gap > 0f && gap < reach) {
-            val k = 1f - gap / reach
-            val th = k * k * k * minOf(w, pill.height()) * 0.8f
-            if (th > 1f) neck(c, pill, blob, h / 2, th)
-        }
-        drawIcon(c, size * 0.62f, 1f)
-    }
-
-    /**
-     * Puente líquido (metaball) entre la píldora [a] (arriba) y la mancha [b] (abajo).
-     * [th] = grosor en la cintura; los extremos se abren en curvas suaves que se funden con cada forma.
-     */
-    private fun neck(c: Canvas, a: RectF, b: RectF, brad: Float, thIn: Float) {
         val dp = context.resources.displayMetrics.density
-        val gap = b.top - a.bottom
-        val flare = minOf(gap * 0.9f + thIn * 0.3f, 46f * dp)
-        val th = minOf(thIn, maxOf(a.width() - a.height(), a.width() * 0.6f), maxOf(b.width() - 2 * brad, b.width() * 0.7f)).coerceAtLeast(0f)
-        if (th < 1f) return
-        val wa = minOf(th / 2 + flare, maxOf(a.width() / 2 - a.height() / 2, th / 2))
-        val wb = minOf(th / 2 + flare, maxOf(b.width() / 2 - brad, th / 2))
-        val y0 = a.bottom; val y1 = b.top; val ym = (y0 + y1) / 2f
-        val acx = a.centerX(); val bcx = b.centerX(); val mx = (acx + bcx) / 2f
-        path.reset()
-        // Lado izquierdo de arriba abajo, luego el derecho de abajo arriba.
-        path.moveTo(acx - wa, a.centerY())
-        side(-1f, acx, bcx, mx, wa, wb, th, y0, y1, ym, a.centerY(), b.top + brad, forward = true)
-        side(1f, acx, bcx, mx, wa, wb, th, y0, y1, ym, a.centerY(), b.top + brad, forward = false)
-        path.close()
-        c.drawPath(path, paint)
-    }
-
-    private fun side(sg: Float, acx: Float, bcx: Float, mx: Float, wa: Float, wb: Float, th: Float,
-                     y0: Float, y1: Float, ym: Float, aMid: Float, bIn: Float, forward: Boolean) {
-        val p0x = acx + sg * wa; val wx = mx + sg * th / 2; val p3x = bcx + sg * wb
-        if (forward) {
-            path.lineTo(p0x, y0 - 1)
-            path.cubicTo(lerp(p0x, wx, 0.55f), y0, wx, lerp(y0, ym, 0.35f), wx, ym)
-            path.cubicTo(wx, lerp(ym, y1, 0.65f), lerp(p3x, wx, 0.55f), y1, p3x, y1 + 1)
-            path.lineTo(p3x, bIn)
-        } else {
-            path.lineTo(p3x, bIn)
-            path.lineTo(p3x, y1 + 1)
-            path.cubicTo(lerp(p3x, wx, 0.55f), y1, wx, lerp(ym, y1, 0.65f), wx, ym)
-            path.cubicTo(wx, lerp(y0, ym, 0.35f), lerp(p0x, wx, 0.55f), y0, p0x, y0 - 1)
-            path.lineTo(p0x, aMid)
+        // Brillo interior (destello): sube rapidísimo y se apaga suave.
+        val flash = if (p < 0.08f) p / 0.08f else (1f - (p - 0.08f) / 0.5f).coerceIn(0f, 1f)
+        if (flash > 0f) {
+            val rad = pill.height() / 2f
+            fill.shader = android.graphics.RadialGradient(
+                pill.centerX(), pill.centerY(), maxOf(pill.width(), 1f) * 0.6f,
+                intArrayOf(withAlpha(Color.WHITE, 0.55f * flash), withAlpha(color, 0.35f * flash), withAlpha(color, 0f)),
+                floatArrayOf(0f, 0.45f, 1f), android.graphics.Shader.TileMode.CLAMP,
+            )
+            c.drawRoundRect(pill, rad, rad, fill)
+        }
+        // Onda de luz: al absorber sale hacia fuera; al abrir la app, entra hacia la isla.
+        val t = out.getInterpolation(p)
+        val travel = 26f * dp
+        val fade = (1f - p).let { it * it }
+        for (k in 0 until 5) {
+            val o = if (absorb) travel * t + k * 2.2f * dp else travel * (1f - t) + k * 2.2f * dp
+            r.set(pill.left - o, pill.top - o * 0.8f, pill.right + o, pill.bottom + o * 0.8f)
+            ring.strokeWidth = (3.2f - k * 0.5f) * dp
+            ring.color = withAlpha(if (k == 0) blendWhite(color) else color, fade * (0.85f - k * 0.16f))
+            val rad = r.height() / 2f
+            c.drawRoundRect(r, rad, rad, ring)
         }
     }
 
-    private fun drawIcon(c: Canvas, s: Float, alpha: Float) {
-        val d = icon ?: return
-        if (s < 2f || alpha <= 0.01f) return
-        bounds.set((blob.centerX() - s / 2).toInt(), (blob.centerY() - s / 2).toInt(), (blob.centerX() + s / 2).toInt(), (blob.centerY() + s / 2).toInt())
-        d.bounds = bounds
-        d.alpha = (255 * alpha).toInt()
-        c.save()
-        clip.reset()
-        clip.addRoundRect(RectF(bounds), s * 0.24f, s * 0.24f, android.graphics.Path.Direction.CW)
-        c.clipPath(clip)
-        d.draw(c)
-        c.restore()
+    private fun withAlpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((255 * a.coerceIn(0f, 1f)).toInt() shl 24)
+    private fun blendWhite(c: Int): Int {
+        fun ch(s: Int) = (((c shr s) and 0xFF) + (255 - ((c shr s) and 0xFF)) / 2) shl s
+        return ch(16) or ch(8) or ch(0) or (0xFF shl 24)
     }
 }

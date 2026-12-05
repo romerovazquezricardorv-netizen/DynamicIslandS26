@@ -61,7 +61,7 @@ class Prefs(ctx: Context) {
             Feature("headphones", "Auriculares conectados"),
             Feature("showIdle", "Mostrar la isla cuando está vacía"),
             Feature("hideForeground", "Ocultar la actividad de la app abierta (como iPhone)"),
-            Feature("suction", "Succión al abrir y cerrar apps"),
+            Feature("suction", "Destello de fusión al abrir y cerrar apps"),
             Feature("hideLandscape", "Ocultar en horizontal (vídeos, juegos)"),
         )
     }

@@ -23,7 +23,7 @@ Si hay dos actividades a la vez (p. ej. música + temporizador), la segunda se s
 - Color de la música (automático según la carátula o fijo)
 - Elegir qué apps muestran sus notificaciones en la isla
 - Tamaño de la isla en reposo y con actividad por separado, posición y funciones activables
-- Efecto succión: al cerrar una app con actividad se mete en la isla; al abrirla sale de ella
+- Destello de fusión al cerrar o abrir una app con actividad en la isla
 - Ajustes con el aspecto de iPhone (switches verdes, iconos de colores)
 
 ## Gestos

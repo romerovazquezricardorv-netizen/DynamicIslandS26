@@ -109,7 +109,11 @@ class IslandNotificationService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap?) = handle(sbn, rankingMap, initial = false)
 
+    private val clockBase = HashMap<String, Long>()
+    private val clockVal = HashMap<String, String>()
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        clockBase.remove(sbn.key); clockVal.remove(sbn.key)
         seen.remove(sbn.key)
         IslandState.remove(sbn.key)
     }
@@ -186,14 +190,49 @@ class IslandNotificationService : NotificationListenerService() {
             else -> ""
         }
         val avatar = runCatching { n.getLargeIcon()?.loadDrawable(this) }.getOrNull()
+
+        // Reloj de Samsung: su notificación trae el tiempo como texto y casi no se actualiza.
+        // Calculamos nosotros el inicio/fin para que la isla cuente en vivo cada segundo.
+        var liveChrono = chrono
+        var whenMs = n.`when`
+        var countDown = ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN)
+        var shortTxt = short
+        if (kind == Kind.TIMER && !chrono) {
+            val m = TIME.find(both)
+            if (m != null) {
+                val parts = m.value.split(":").map { it.toLong() }
+                val secs = if (parts.size == 3) parts[0] * 3600 + parts[1] * 60 + parts[2] else parts[0] * 60 + parts[1]
+                val ctxt = (both + " " + (n.channelId ?: "") + " " + actions.joinToString(" ") { it.title?.toString() ?: "" }).lowercase()
+                val down = TIMER_WORDS.containsMatchIn(ctxt) && !STOPWATCH_WORDS.containsMatchIn(ctxt)
+                val paused = PAUSED_WORDS.containsMatchIn(ctxt)
+                val now = System.currentTimeMillis()
+                if (!paused) {
+                    val key = sbn.key
+                    val prev = clockBase[key]
+                    // Samsung a veces vuelve a publicar la notificación con el mismo texto viejo:
+                    // si el valor no cambió, seguimos contando desde la base que ya teníamos.
+                    val base = if (down) now + secs * 1000 else now - secs * 1000
+                    val stale = clockVal[key] == m.value
+                    clockVal[key] = m.value
+                    whenMs = if (prev != null && (stale || kotlin.math.abs(prev - base) < 2500)) prev else base
+                    clockBase[key] = whenMs
+                    liveChrono = true
+                    countDown = down
+                    shortTxt = ""
+                } else {
+                    clockBase.remove(sbn.key); clockVal.remove(sbn.key)
+                    shortTxt = fmtTime(secs * 1000)
+                }
+            }
+        }
         return LiveAct(
             key = sbn.key, pkg = sbn.packageName, kind = kind,
             appIcon = appIcon(sbn.packageName), avatar = avatar, appName = appName(sbn.packageName),
-            title = title, text = text, chrono = chrono, whenMs = n.`when`,
-            countDown = ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
+            title = title, text = text, chrono = liveChrono, whenMs = whenMs,
+            countDown = countDown,
             intent = n.contentIntent ?: n.fullScreenIntent,
             answer = answer, decline = decline, hangup = hangup,
-            short = short, progress = progress,
+            short = shortTxt, progress = progress,
         )
     }
 
@@ -225,6 +264,9 @@ class IslandNotificationService : NotificationListenerService() {
     companion object {
         private val ANSWER = Regex("answer|contestar|responder|aceptar|atender")
         private val DECLINE = Regex("decline|rechazar|colgar|finalizar|terminar|end|hang")
+        private val TIMER_WORDS = Regex("timer|temporizador|restante|remaining")
+        private val STOPWATCH_WORDS = Regex("stopwatch|cron[oó]metro|parcial|lap")
+        private val PAUSED_WORDS = Regex("reanudar|resume|continuar|pausad|paused")
         private val TIME = Regex("\\b\\d{1,2}:\\d{2}(:\\d{2})?\\b")
         private val ETA = Regex("(\\d{1,3})\\s*min", RegexOption.IGNORE_CASE)
         private val SCORE = Regex("\\b(\\d{1,3})\\s*[-–]\\s*(\\d{1,3})\\b")

@@ -160,6 +160,7 @@ class IslandNotificationService : NotificationListenerService() {
                 if (callType == 1 || callType == 3 || answerExtra != null || (callType == 0 && !chrono && answer != null)) Kind.INCOMING
                 else Kind.CALL
             !sbn.isOngoing -> return null
+            isRecorder(sbn) -> Kind.REC
             cat == Notification.CATEGORY_NAVIGATION -> Kind.NAV
             cat == Notification.CATEGORY_STOPWATCH || chrono -> Kind.TIMER
             else -> return null
@@ -176,6 +177,13 @@ class IslandNotificationService : NotificationListenerService() {
             intent = n.contentIntent ?: n.fullScreenIntent,
             answer = answer, decline = decline, hangup = hangup,
         )
+    }
+
+    /** Grabadora de pantalla (Samsung y otras): se muestra como punto rojo + tiempo, igual que en iPhone. */
+    private fun isRecorder(sbn: StatusBarNotification): Boolean {
+        val p = sbn.packageName.lowercase()
+        val t = (sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "").lowercase()
+        return "screenrecord" in p || "smartcapture" in p || "screen record" in t || "grabación de pantalla" in t || "grabando" in t
     }
 
     private fun appIcon(pkg: String) = appIcons.getOrPut(pkg) { runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull() }

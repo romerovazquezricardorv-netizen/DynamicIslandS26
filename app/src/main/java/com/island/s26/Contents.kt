@@ -36,8 +36,9 @@ sealed class Item(val key: String, val priority: Int) {
     class Act(val a: LiveAct) : Item(a.key, a.kind.priority)
 }
 
+/** Texto corto para el modo compacto: tiempo, o un texto breve (nunca frases largas). */
 fun chronoText(a: LiveAct): String = when {
-    !a.chrono -> a.title
+    !a.chrono -> a.title.trim().takeIf { it.length <= 8 } ?: ""
     a.countDown -> fmtTime(a.whenMs - System.currentTimeMillis() + 999)
     else -> fmtTime(System.currentTimeMillis() - a.whenMs)
 }
@@ -50,6 +51,7 @@ object Contents {
         Kind.INCOMING, Kind.CALL -> R.drawable.ic_phone to Col.GREEN
         Kind.TIMER -> R.drawable.ic_timer to Col.ORANGE
         Kind.NAV -> R.drawable.ic_nav to Col.BLUE
+        Kind.REC -> R.drawable.ic_rec to Col.RED
     }
 
     // ------------------------------------------------------------ compacto
@@ -122,7 +124,8 @@ object Contents {
                 val icon = e.ctx.tinted(res, tint)
                 val now = chronoText(i.a)
                 val sample = if (!i.a.chrono) now else if (now.length > 5) "0:00:00" else "00:00"
-                val (txt, tw) = sideText(e, tint, sample, end = true)
+                val (txt, measured) = sideText(e, tint, sample, end = true)
+                val tw = if (now.isEmpty()) m.lead else measured
                 frame(e, compactKey(i), icon, m.lead, m.lead, txt, tw, m.h) {
                     IslandState.acts[i.key]?.let { txt.text = chronoText(it) }
                 }

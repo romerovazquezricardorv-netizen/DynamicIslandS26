@@ -23,9 +23,8 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Gestos comunes: toque, pulsación larga y deslizar hacia arriba. */
 private fun gestures(v: View, tap: () -> Unit, long: () -> Unit, swipeUp: () -> Unit) =
@@ -91,6 +90,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
             }
         }
         spring.onEnd = { settled() }
+        spring.precision = 0.001f
     }
 
     private fun drawW() = curW * (1f + 0.10f * bump)
@@ -112,7 +112,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
     }
 
     private fun settled() {
-        if (!spring.running && bumpAnim == null) onWindowSize(w1.roundToInt(), h1.roundToInt())
+        if (!spring.running && !pendingStart && bumpAnim == null) onWindowSize(w1.roundToInt(), h1.roundToInt())
     }
 
     fun show(c: Content) {
@@ -120,18 +120,37 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         initialized = true
         w0 = curW; h0 = curH
         w1 = c.w.toFloat(); h1 = c.h.toFloat()
+        // Movimiento suave y sin rebote (amortiguación crítica), algo lento como en iOS.
         val growing = w1 * h1 > w0 * h0
-        spring.stiffness = if (growing) 230f else 300f
-        spring.damping = if (growing) 0.76f else 0.94f
+        spring.stiffness = if (growing) 150f else 170f
+        spring.damping = 1f
         if (first) {
             onWindowSize(c.w, c.h)
             spring.snap(1f)
-        } else {
-            roomFor(maxOf(w0, w1), maxOf(h0, h1))
-            spring.snap(0f)
-            spring.animateTo(1f)
+            swap(c, true)
+            return
         }
-        swap(c, first)
+        spring.snap(0f)
+        // Primero se agranda la ventana; la animación empieza cuando ya tiene sitio,
+        // así la isla no se recorta ni salta.
+        val needW = maxOf(w0, w1); val needH = maxOf(h0, h1)
+        if (width >= needW * 1.1f && height >= needH * 1.25f) startMove()
+        else { pendingStart = true; roomFor(needW, needH); postDelayed(startFallback, 120) }
+        swap(c, false)
+    }
+
+    private var pendingStart = false
+    private val startFallback = Runnable { startMove() }
+
+    private fun startMove() {
+        removeCallbacks(startFallback)
+        pendingStart = false
+        spring.animateTo(1f)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        if (pendingStart && w >= maxOf(w0, w1) && h >= maxOf(h0, h1)) post { if (pendingStart) startMove() }
     }
 
     private fun swap(c: Content, instant: Boolean) {
@@ -139,7 +158,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         if (old === c.view) return
         if (old != null) {
             old.animate().cancel()
-            old.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setStartDelay(0).setDuration(90)
+            old.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setStartDelay(0).setDuration(140)
                 .setInterpolator(LinearInterpolator()).withEndAction { removeView(old) }.start()
         }
         val v = c.view
@@ -148,10 +167,10 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         contentView = v
         if (instant) return
         v.alpha = 0f
-        v.scaleX = 0.94f; v.scaleY = 0.94f
+        v.scaleX = 0.96f; v.scaleY = 0.96f
         v.pivotX = c.w / 2f
         v.pivotY = if (c.h > context.dp(60)) 0f else c.h / 2f
-        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(110).setDuration(260).setInterpolator(EASE).start()
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(160).setDuration(360).setInterpolator(EASE).start()
     }
 
     /**
@@ -163,18 +182,13 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         roomFor(curW, curH)
         bumpAnim?.cancel()
         bumpAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 560
+            duration = 900
             interpolator = LinearInterpolator()
             addUpdateListener {
+                // Se hincha y vuelve con una sola curva suave, sin temblores.
                 val t = it.animatedFraction
-                val shape = if (t < 0.26f) {
-                    val u = t / 0.26f
-                    1f - (1f - u) * (1f - u)
-                } else {
-                    val u = (t - 0.26f) / 0.74f
-                    (exp(-4.0 * u) * cos(1.5 * PI * u)).toFloat()
-                }
-                bump = amount * shape
+                val shape = sin(PI * t).toFloat().let { s -> s * s }
+                bump = amount * 0.8f * shape
                 refresh()
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -226,11 +240,11 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
             if (!rect.contains(ev.x, ev.y)) { outsideAction(); return true }
             pivotX = width / 2f
             pivotY = curH / 2f
-            val s = if (curH < context.dp(60)) 0.94f else 0.98f
-            animate().scaleX(s).scaleY(s).setDuration(120).setInterpolator(DecelerateInterpolator()).start()
+            val s = if (curH < context.dp(60)) 0.95f else 0.985f
+            animate().scaleX(s).scaleY(s).setDuration(180).setInterpolator(EASE).start()
         }
         if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
-            animate().scaleX(1f).scaleY(1f).setDuration(380).setInterpolator(PathInterpolator(0.3f, 1.35f, 0.5f, 1f)).start()
+            animate().scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(EASE).start()
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -261,7 +275,7 @@ class BubbleView(ctx: Context) : FrameLayout(ctx) {
         cur?.let { removeView(it) }
         cur = v
         addView(v, LayoutParams(-1, -1))
-        animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(PathInterpolator(0.3f, 1.3f, 0.5f, 1f)).start()
+        animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(EASE).start()
     }
 
     @SuppressLint("ClickableViewAccessibility")

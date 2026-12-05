@@ -25,6 +25,8 @@ class Spring(private val onUpdate: (Float) -> Unit) : Choreographer.FrameCallbac
     var stiffness = 380f
     var damping = 0.75f
     var onEnd: (() -> Unit)? = null
+    /** Margen para dar por terminada la animación, en las unidades del valor. */
+    var precision = 0.5f
 
     fun snap(v: Float) {
         value = v; target = v; velocity = 0f
@@ -49,7 +51,7 @@ class Spring(private val onUpdate: (Float) -> Unit) : Choreographer.FrameCallbac
             velocity += a * h
             value += velocity * h
         }
-        if (abs(value - target) < 0.5f && abs(velocity) < 8f) {
+        if (abs(value - target) < precision && abs(velocity) < precision * 16f) {
             value = target; velocity = 0f; running = false
             onUpdate(value); onEnd?.invoke(); return
         }

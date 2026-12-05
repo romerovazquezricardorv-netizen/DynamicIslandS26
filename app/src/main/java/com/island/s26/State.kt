@@ -9,7 +9,7 @@ import android.os.Looper
 import android.os.SystemClock
 
 /** Actividades en vivo (como las "Live Activities" del iPhone), por prioridad. */
-enum class Kind(val priority: Int) { INCOMING(0), CALL(1), TIMER(2), NAV(3) }
+enum class Kind(val priority: Int) { INCOMING(0), CALL(1), REC(2), TIMER(3), NAV(4) }
 
 data class LiveAct(
     val key: String,

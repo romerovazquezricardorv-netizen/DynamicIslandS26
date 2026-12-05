@@ -59,10 +59,10 @@ class IslandController(
     }
 
     /** Una app se cerró y volviste al inicio: la isla la "succiona". */
-    fun absorb() { if (!hidden) island.pulse(1f) }
+    fun absorb() { if (!hidden) island.pulse(0.45f) }
 
     /** Se abrió una app: pequeño impulso. */
-    fun release() { if (!hidden) island.pulse(0.55f) }
+    fun release() { if (!hidden) island.pulse(0.25f) }
 
     fun setHidden(h: Boolean) { hidden = h; if (!h) { current = null; bubbleKey = null; render() } }
 
@@ -77,7 +77,7 @@ class IslandController(
         for (a in IslandState.acts.values) {
             val on = when (a.kind) {
                 Kind.INCOMING, Kind.CALL -> prefs.on("calls")
-                Kind.TIMER -> prefs.on("timers")
+                Kind.TIMER, Kind.REC -> prefs.on("timers")
                 Kind.NAV -> prefs.on("nav")
             }
             if (on) list.add(Item.Act(a))
@@ -137,7 +137,7 @@ class IslandController(
         val k = current?.key ?: return
         when {
             k == "idle" -> Unit
-            k.startsWith("a:") -> { (alert as? Alert.Notif)?.let { island.pulse(0.8f); open(it.intent, null) }; dismiss() }
+            k.startsWith("a:") -> { (alert as? Alert.Notif)?.let { island.pulse(0.35f); open(it.intent, null) }; dismiss() }
             k.startsWith("e:") -> {
                 val it = itemFor(k.removePrefix("e:")) ?: return
                 openItem(it)
@@ -185,7 +185,7 @@ class IslandController(
     }
 
     private fun openItem(i: Item) {
-        island.pulse(0.8f)
+        island.pulse(0.35f)
         when (i) {
             is Item.Media -> open(i.m.intent, i.m.pkg)
             is Item.Act -> open(i.a.intent, i.a.pkg)

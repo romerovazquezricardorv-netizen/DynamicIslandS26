@@ -146,6 +146,9 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         return RectF(l, t, l + w1, t + h1)
     }
 
+    /** Velocidad de las animaciones (0,7 lenta · 1 normal · 1,35 rápida). */
+    var speed = 1f
+
     private var pages = 0
     private var page = 0
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -163,7 +166,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         w1 = c.w.toFloat(); h1 = c.h.toFloat()
         // Ritmo medido en el vídeo del iPhone: ~0,35 s, curva suave, sin rebote visible.
         val growing = w1 * h1 > w0 * h0
-        spring.stiffness = if (growing) 210f else 240f
+        spring.stiffness = (if (growing) 210f else 240f) * speed * speed
         spring.damping = if (growing) 0.88f else 0.96f
         onTargetRect(targetRect())
         if (first) {
@@ -458,12 +461,19 @@ class GhostView(ctx: Context, private val island: IslandView) : View(ctx) {
     private var p = 0f
     private var anim: ValueAnimator? = null
 
-    fun run(color: Int, absorb: Boolean) {
+    private var type = 0
+    private var reachDp = 26f
+
+    /** [type]: 0 brillo + onda, 1 solo onda, 2 solo brillo, 3 solo pulso. [reach]: alcance de la onda en dp. */
+    fun run(color: Int, absorb: Boolean, type: Int = 0, reach: Int = 26) {
         anim?.cancel()
         this.color = color
         this.absorb = absorb
+        this.type = type
+        this.reachDp = reach.toFloat()
         visibility = VISIBLE
-        island.pulse(if (absorb) 0.42f else 0.28f, 560)
+        island.pulse((if (absorb) 0.42f else 0.28f) * (if (type == 3) 1.3f else 1f), 560)
+        if (type == 3) { visibility = GONE; return }
         anim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 720
             interpolator = LinearInterpolator()
@@ -481,7 +491,7 @@ class GhostView(ctx: Context, private val island: IslandView) : View(ctx) {
         val pill = island.pillRect()
         val dp = context.resources.displayMetrics.density
         // Brillo interior (destello): sube rapidísimo y se apaga suave.
-        val flash = if (p < 0.08f) p / 0.08f else (1f - (p - 0.08f) / 0.5f).coerceIn(0f, 1f)
+        val flash = if (type == 1) 0f else if (p < 0.08f) p / 0.08f else (1f - (p - 0.08f) / 0.5f).coerceIn(0f, 1f)
         if (flash > 0f) {
             val rad = pill.height() / 2f
             fill.shader = android.graphics.RadialGradient(
@@ -493,7 +503,8 @@ class GhostView(ctx: Context, private val island: IslandView) : View(ctx) {
         }
         // Onda de luz: al absorber sale hacia fuera; al abrir la app, entra hacia la isla.
         val t = out.getInterpolation(p)
-        val travel = 26f * dp
+        if (type == 2) return
+        val travel = reachDp * dp
         val fade = (1f - p).let { it * it }
         for (k in 0 until 5) {
             val o = if (absorb) travel * t + k * 2.2f * dp else travel * (1f - t) + k * 2.2f * dp
@@ -510,4 +521,63 @@ class GhostView(ctx: Context, private val island: IslandView) : View(ctx) {
         fun ch(s: Int) = (((c shr s) and 0xFF) + (255 - ((c shr s) and 0xFF)) / 2) shl s
         return ch(16) or ch(8) or ch(0) or (0xFF shl 24)
     }
+}
+
+/**
+ * Notificación discreta debajo de la cámara (sin tapar con la isla).
+ * Estilo 1 = pastilla oscura pequeña · 2 = solo texto con sombra.
+ */
+@SuppressLint("ViewConstructor")
+class BannerView(ctx: Context) : FrameLayout(ctx) {
+    var tapAction: () -> Unit = {}
+    var dismissAction: () -> Unit = {}
+    var onShown: () -> Unit = {}
+    var showing = false
+        private set
+    private val gd = gestures(this, { tapAction() }, {}, { dismissAction() })
+
+    init { alpha = 0f; visibility = GONE; clipToPadding = false }
+
+    fun show(a: Alert.Notif, style: Int, textSp: Float, bgAlpha: Int) {
+        removeAllViews()
+        val d = context.resources.displayMetrics.density
+        val iconSize = (textSp * 2.3f * d).toInt()
+        val row = context.row().apply { setPadding((8 * d).toInt(), (5 * d).toInt(), (12 * d).toInt(), (5 * d).toInt()) }
+        val icon = android.widget.ImageView(context).apply {
+            setImageDrawable(a.icon); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; ovalClip()
+        }
+        row.addView(icon, android.widget.LinearLayout.LayoutParams(iconSize, iconSize).apply { marginEnd = (8 * d).toInt() })
+        val col = context.column()
+        val shadow = style == 2
+        fun txt(t: String, sp: Float, bold: Boolean, color: Int) = context.label(sp, color, bold).apply {
+            text = t; if (shadow) setShadowLayer(4 * d, 0f, 1 * d, 0xCC000000.toInt())
+        }
+        col.addView(txt(a.title, textSp + 0.5f, true, Color.WHITE))
+        if (a.text.isNotBlank()) col.addView(txt(a.text, textSp, false, if (shadow) Color.WHITE else 0xFFD1D1D6.toInt()))
+        row.addView(col, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+        background = if (style == 2) null else roundBg(Color.argb(bgAlpha * 255 / 100, 0, 0, 0), 100 * d)
+        addView(row, LayoutParams(-1, -2))
+        showing = true
+        visibility = VISIBLE
+        animate().cancel()
+        // Sale "de la cámara": baja un poco y se enfoca.
+        alpha = 0f; scaleX = 0.86f; scaleY = 0.86f; translationY -= 8 * d
+        pivotY = 0f
+        animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(translationY + 8 * d).setDuration(380)
+            .setInterpolator(EASE).withEndAction { }.start()
+        post { onShown() }
+    }
+
+    fun hide() {
+        if (!showing) return
+        showing = false
+        val d = context.resources.displayMetrics.density
+        val ty = translationY
+        animate().cancel()
+        animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).translationY(ty - 8 * d).setDuration(260).setInterpolator(EASE)
+            .withEndAction { visibility = GONE; translationY = ty; removeAllViews() }.start()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean = gd.onTouchEvent(ev)
 }

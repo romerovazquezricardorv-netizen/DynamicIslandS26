@@ -100,9 +100,37 @@ class MainActivity : Activity() {
 
         section(root, "Notificaciones")
         card(root).apply {
+            segmented(this, "Estilo", Prefs.N_STYLE, listOf("Isla", "Mini", "Texto"))
+            divider(this)
+            slider(this, "Bajar debajo de la cámara", Prefs.N_Y, 0, 160)
+            divider(this)
+            slider(this, "Mover ← →", Prefs.N_X, -150, 150)
+            divider(this)
+            slider(this, "Ancho", Prefs.N_W, 140, 400)
+            divider(this)
+            slider(this, "Tamaño del texto", Prefs.N_TEXT, 9, 20)
+            divider(this)
+            slider(this, "Opacidad del fondo (%)", Prefs.N_ALPHA, 10, 100)
+            divider(this)
             slider(this, "Segundos en pantalla", Prefs.SECS, 2, 10)
             divider(this)
             navRow(this, R.drawable.ic_bell, Ios.ORANGE, "Elegir apps") { startActivity(Intent(this@MainActivity, AppsActivity::class.java)) }
+        }
+        footer(root, "Mini: una pastilla pequeña bajo la cámara, sin la isla. Texto: solo las letras. Isla: la tarjeta negra como en iPhone. Al mover cualquier ajuste verás una vista previa.")
+
+        section(root, "Destello al abrir y cerrar apps")
+        card(root).apply {
+            segmented(this, "Tipo", Prefs.FLASH, listOf("Brillo + onda", "Onda", "Brillo", "Pulso"))
+            divider(this)
+            slider(this, "Alcance de la onda", Prefs.FLASH_SIZE, 6, 70)
+            divider(this)
+            segmented(this, "Color", Prefs.FLASH_COLOR, listOf("Actividad", "Blanco", "Acento"))
+        }
+        footer(root, "Se activa o desactiva en Funciones. Al cambiar algo verás el destello en la isla.")
+
+        section(root, "Animaciones")
+        card(root).apply {
+            segmented(this, "Velocidad", Prefs.SPEED, listOf("Lenta", "Normal", "Rápida"))
         }
 
         section(root, "Color de la música")
@@ -326,6 +354,35 @@ class MainActivity : Activity() {
     }
 
     private val listeners = ArrayList<android.content.SharedPreferences.OnSharedPreferenceChangeListener>()
+
+    /** Control segmentado de iOS: varias opciones en una barra gris con la elegida en blanco. */
+    private fun segmented(card: LinearLayout, title: String, key: String, options: List<String>) {
+        val box = column().apply { setPadding(dp(16), dp(12), dp(16), dp(12)) }
+        box.addView(label(17f, Ios.TEXT).apply { text = title })
+        val bar = row().apply { background = roundBg(Ios.FILL, dp(9).toFloat()); setPadding(dp(2), dp(2), dp(2), dp(2)) }
+        val segs = options.mapIndexed { i, o ->
+            label(13f, Ios.TEXT).apply {
+                text = o; gravity = Gravity.CENTER
+                setOnClickListener { prefs.setInt(key, i) }
+            }.also { bar.addView(it, lp(0, dp(30), 1f)) }
+        }
+        fun refresh() {
+            val v = prefs.int(key)
+            segs.forEachIndexed { i, t ->
+                val sel = i == v
+                t.background = if (sel) roundBg(Color.WHITE, dp(7).toFloat()) else null
+                t.elevation = if (sel) dp(1).toFloat() else 0f
+                t.typeface = android.graphics.Typeface.create("sans-serif", if (sel) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            }
+        }
+        refresh()
+        refreshers.add(::refresh)
+        val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, k -> if (k == key || k == null) refresh() }
+        listeners.add(l)
+        prefs.sp.registerOnSharedPreferenceChangeListener(l)
+        box.addView(bar, lp(-1, -2).apply { topMargin = dp(10) })
+        card.addView(box)
+    }
 
     override fun onDestroy() {
         listeners.forEach { prefs.sp.unregisterOnSharedPreferenceChangeListener(it) }

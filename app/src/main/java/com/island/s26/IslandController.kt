@@ -26,6 +26,8 @@ class IslandController(
         fun placeBubble(visible: Boolean, offsetFromCenter: Int)
         /** Efecto succión: una "ventana" negra con el icono entra (absorb) o sale (emit) de la isla. */
         fun ghost(color: Int, absorb: Boolean)
+        /** Notificación discreta bajo la cámara (null = ocultar). */
+        fun banner(a: Alert.Notif?, tap: () -> Unit, dismiss: () -> Unit)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -43,6 +45,7 @@ class IslandController(
 
     private val tick = Runnable { ticking = false; render() }
     private val endAlert = Runnable { alert = null; render() }
+    private val endBanner = Runnable { host.banner(null, {}, {}) }
     private val autoCollapse = Runnable { expandedKey = null; render() }
 
     init {
@@ -99,6 +102,22 @@ class IslandController(
 
     fun setHidden(h: Boolean) { hidden = h; if (!h) { current = null; bubbleKey = null; render() } }
 
+    private var lastPreview = 0L
+    fun previewNotif() {
+        val now = System.currentTimeMillis()
+        if (now - lastPreview < 350) return
+        lastPreview = now
+        showAlert(Alert.Notif(runCatching { ctx.packageManager.getApplicationIcon(ctx.packageName) }.getOrNull(),
+            "Dynamic Island", "Vista previa", "Así se verán tus mensajes", null))
+    }
+
+    fun previewFlash() {
+        val now = System.currentTimeMillis()
+        if (now - lastPreview < 500) return
+        lastPreview = now
+        host.ghost(Col.ORANGE, absorb = true)
+    }
+
     fun onPrefsChanged() {
         current = null; bubbleKey = null
         render()
@@ -127,7 +146,7 @@ class IslandController(
         if (!ignoreForeground && fg != null && !locked && prefs.on("hideForeground")) {
             list.removeAll { i ->
                 val pkg = when (i) { is Item.Media -> i.m.pkg; is Item.Act -> i.a.pkg }
-                pkg == fg && !(i is Item.Act && i.a.kind == Kind.INCOMING)
+                pkg == fg && !(i is Item.Act && (i.a.kind == Kind.INCOMING || i.a.kind == Kind.REC))
             }
         }
         val sorted = list.sortedBy { it.priority }
@@ -250,6 +269,13 @@ class IslandController(
             is Alert.Headphones -> "headphones"
         }
         if (!prefs.on(feature)) return
+        if (a is Alert.Notif && prefs.int(Prefs.N_STYLE) != 0) {
+            // Estilo discreto: la isla no cambia; el mensaje sale pequeño debajo de la cámara.
+            main.removeCallbacks(endBanner)
+            host.banner(a, { open(a.intent, null); endBanner.run() }, { endBanner.run() })
+            main.postDelayed(endBanner, prefs.notifSeconds * 1000L)
+            return
+        }
         expandedKey = null
         alert = a
         alertSeq++

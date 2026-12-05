@@ -39,10 +39,15 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
     private var audioReady = false
     private var lastHeadphones = 0L
 
-    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
         position()
         applyOrientation()
-        controller?.onPrefsChanged()
+        when {
+            // Vista previa en vivo mientras ajustas notificaciones o destello.
+            k != null && k.startsWith("notif") && k != Prefs.SECS -> controller?.previewNotif()
+            k != null && k.startsWith("flash") -> controller?.previewFlash()
+            else -> controller?.onPrefsChanged()
+        }
     }
 
     private val receiver = object : BroadcastReceiver() {
@@ -94,6 +99,9 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
     private var islandTouchable = true
     private var stageTop = 0
     private lateinit var ghost: GhostView
+    private lateinit var banner: BannerView
+    private lateinit var bannerPad: View
+    private lateinit var lpBannerPad: WLP
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onServiceConnected() {
@@ -110,6 +118,8 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
             addView(goo, android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(bubble, android.widget.FrameLayout.LayoutParams(dp(prefs.actHeight), dp(prefs.actHeight), Gravity.TOP or Gravity.START))
             addView(ghost, android.widget.FrameLayout.LayoutParams(-1, -1))
+            banner = BannerView(this@IslandAccessibilityService)
+            addView(banner, android.widget.FrameLayout.LayoutParams(dp(250), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         }
         lpStage = overlayParams(touchable = false).apply {
             width = WLP.MATCH_PARENT
@@ -136,6 +146,12 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         }
         lpBubblePad = overlayParams(touchable = false)
         wm.addView(bubblePad, lpBubblePad)
+
+        bannerPad = View(this).apply {
+            setOnTouchListener { _, ev -> banner.dispatchTouchEvent(ev); true }
+        }
+        lpBannerPad = overlayParams(touchable = false)
+        wm.addView(bannerPad, lpBannerPad)
 
         island.onTargetRect = { r -> islandRect = r; placeIslandPad() }
 
@@ -193,6 +209,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         stageTop = (centerY - h / 2f + dp(prefs.offsetY)).toInt().coerceAtLeast(0)
         island.translationX = (dx + dp(prefs.offsetX)).toFloat()
         island.baseH = h.toFloat()
+        island.speed = when (prefs.int(Prefs.SPEED)) { 0 -> 0.72f; 2 -> 1.35f; else -> 1f }
         bubble.translationY = (h - ah) / 2f
         if (lpStage.y != stageTop) { lpStage.y = stageTop; update(stage, lpStage) }
         val blp = bubble.layoutParams as android.widget.FrameLayout.LayoutParams
@@ -226,7 +243,35 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
     override fun ghost(color: Int, absorb: Boolean) {
         if (hiddenByLandscape) return
-        ghost.run(color, absorb)
+        val c = when (prefs.int(Prefs.FLASH_COLOR)) { 1 -> android.graphics.Color.WHITE; 2 -> prefs.accent(color); else -> color }
+        ghost.run(c, absorb, prefs.int(Prefs.FLASH), prefs.int(Prefs.FLASH_SIZE))
+    }
+
+    override fun banner(a: Alert.Notif?, tap: () -> Unit, dismiss: () -> Unit) {
+        if (a == null || hiddenByLandscape) {
+            banner.hide()
+            setPadTouchable(bannerPad, lpBannerPad, false); update(bannerPad, lpBannerPad)
+            return
+        }
+        val blp = banner.layoutParams as android.widget.FrameLayout.LayoutParams
+        val w = dp(prefs.int(Prefs.N_W))
+        if (blp.width != w) { blp.width = w; banner.layoutParams = blp }
+        val baseH = maxOf(dp(prefs.height), dp(prefs.actHeight))
+        val ty = (baseH + dp(prefs.int(Prefs.N_Y))).toFloat()
+        banner.translationX = island.translationX + dp(prefs.int(Prefs.N_X))
+        banner.translationY = ty
+        banner.tapAction = tap
+        banner.dismissAction = dismiss
+        banner.onShown = {
+            val sw = resources.displayMetrics.widthPixels
+            lpBannerPad.x = ((sw - banner.width) / 2f + banner.translationX).toInt()
+            lpBannerPad.y = stageTop + ty.toInt()
+            lpBannerPad.width = banner.width.coerceAtLeast(1)
+            lpBannerPad.height = banner.height.coerceAtLeast(1)
+            setPadTouchable(bannerPad, lpBannerPad, true)
+            update(bannerPad, lpBannerPad)
+        }
+        banner.show(a, prefs.int(Prefs.N_STYLE), prefs.int(Prefs.N_TEXT).toFloat(), prefs.int(Prefs.N_ALPHA))
     }
 
     private fun placeBubble(visible: Boolean, offsetFromCenter: Int, force: Boolean) {
@@ -300,6 +345,8 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName || pkg == "com.android.systemui" || pkg in keyboardPkgs) return
+        // La barrita flotante de la grabadora de pantalla no cuenta como "app abierta".
+        if ("smartcapture" in pkg || "screenrecord" in pkg) return
         if (pkg == lastPkg) return
         lastPkg = pkg
         controller?.setForeground(pkg)
@@ -314,6 +361,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         runCatching { wm.removeView(stage) }
         runCatching { wm.removeView(islandPad) }
         runCatching { wm.removeView(bubblePad) }
+        runCatching { wm.removeView(bannerPad) }
         super.onDestroy()
     }
 

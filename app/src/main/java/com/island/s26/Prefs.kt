@@ -43,9 +43,22 @@ class Prefs(ctx: Context) {
         const val Y = "offY"
         const val SECS = "notifSecs"
         const val ACCENT = "accent"
+        // Destello
+        const val FLASH = "flashType"      // 0 brillo+onda, 1 solo onda, 2 solo brillo, 3 pulso suave
+        const val FLASH_SIZE = "flashSize" // alcance de la onda (dp)
+        const val FLASH_COLOR = "flashColor" // 0 de la actividad, 1 blanco, 2 color de acento
+        // Animación
+        const val SPEED = "animSpeed"      // 0 lenta, 1 normal, 2 rápida
+        // Notificaciones
+        const val N_STYLE = "notifStyle"   // 0 isla, 1 mini, 2 solo texto
+        const val N_Y = "notifY"
+        const val N_X = "notifX"
+        const val N_W = "notifW"
+        const val N_TEXT = "notifText"
+        const val N_ALPHA = "notifAlpha"
         const val BLOCKED = "blocked"
         val ACCENTS = listOf(0, 0xFFFFFFFF.toInt(), 0xFF0A84FF.toInt(), 0xFF30D158.toInt(), 0xFFBF5AF2.toInt(), 0xFFFF375F.toInt(), 0xFFFF9F0A.toInt())
-        val INTS = mapOf(W to 90, H to 28, AW to 90, AH to 28, X to 0, Y to 0, SECS to 4, ACCENT to 0)
+        val INTS = mapOf(FLASH to 0, FLASH_SIZE to 26, FLASH_COLOR to 0, SPEED to 1, N_STYLE to 1, N_Y to 6, N_X to 0, N_W to 250, N_TEXT to 12, N_ALPHA to 88, W to 90, H to 28, AW to 90, AH to 28, X to 0, Y to 0, SECS to 4, ACCENT to 0)
 
         val FEATURES = listOf(
             Feature("notifs", "Notificaciones"),

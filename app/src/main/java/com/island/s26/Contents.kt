@@ -1,0 +1,370 @@
+package com.island.s26
+
+import android.app.PendingIntent
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.media.AudioManager
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/** Lo que necesitan los diseños: medidas, ajustes y acciones. */
+class Env(
+    val ctx: Context,
+    val prefs: Prefs,
+    val open: (PendingIntent?, String?) -> Unit,
+    val poke: () -> Unit,
+) {
+    fun dp(v: Number) = ctx.dp(v)
+    val idleW get() = dp(prefs.width)
+    val idleH get() = dp(prefs.height)
+    val expW get() = ctx.resources.displayMetrics.widthPixels - dp(18)
+}
+
+/** Un diseño listo para la isla, con su tamaño final y cómo refrescarse. */
+class Content(val key: String, val view: View, val w: Int, val h: Int, val bind: () -> Unit = {})
+
+sealed class Item(val key: String, val priority: Int) {
+    class Media(val m: MediaInfo) : Item("media", 5)
+    class Act(val a: LiveAct) : Item(a.key, a.kind.priority)
+}
+
+fun chronoText(a: LiveAct): String = when {
+    !a.chrono -> a.title
+    a.countDown -> fmtTime(a.whenMs - System.currentTimeMillis() + 999)
+    else -> fmtTime(System.currentTimeMillis() - a.whenMs)
+}
+
+object Contents {
+
+    fun idle(e: Env) = Content("idle", View(e.ctx), e.idleW, e.idleH)
+
+    fun kindIcon(k: Kind): Pair<Int, Int> = when (k) {
+        Kind.INCOMING, Kind.CALL -> R.drawable.ic_phone to Col.GREEN
+        Kind.TIMER -> R.drawable.ic_timer to Col.ORANGE
+        Kind.NAV -> R.drawable.ic_nav to Col.BLUE
+    }
+
+    // ------------------------------------------------------------ compacto
+
+    private class M(e: Env) {
+        val h = e.idleH
+        val pad = (h * 0.16f).toInt().coerceAtLeast(e.dp(3))
+        val lead = h - pad * 2
+    }
+
+    fun compactKey(i: Item) = when (i) {
+        is Item.Media -> "c:media"
+        is Item.Act -> "c:${i.key}:${chronoText(i.a).length}"
+    }
+
+    /** Izquierda + derecha de la cámara, simétrico para que la cámara quede en el centro. */
+    private fun frame(e: Env, key: String, lead: View, lw: Int, lh: Int, trail: View, tw: Int, th: Int, bind: () -> Unit): Content {
+        val m = M(e)
+        val side = maxOf(lw, tw) + m.pad + e.dp(8)
+        val f = FrameLayout(e.ctx)
+        f.addView(lead, FrameLayout.LayoutParams(lw, lh, Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = m.pad })
+        f.addView(trail, FrameLayout.LayoutParams(tw, th, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = m.pad + e.dp(3) })
+        bind()
+        return Content(key, f, e.idleW + side * 2, m.h, bind)
+    }
+
+    private fun sideText(e: Env, color: Int, sample: String, end: Boolean): Pair<TextView, Int> {
+        val m = M(e)
+        val t = TextView(e.ctx).apply {
+            setTextColor(color)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, m.h * 0.46f)
+            typeface = Typeface.DEFAULT_BOLD
+            tabular()
+            maxLines = 1
+            includeFontPadding = false
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = (if (end) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
+            text = sample
+        }
+        val w = (t.paint.measureText(sample.replace(Regex("\\d"), "0")) + e.dp(2)).toInt()
+            .coerceAtMost((e.idleW * 1.2f).toInt())
+        return t to w
+    }
+
+    private fun setArt(v: ImageView, m: MediaInfo) {
+        val k: Any = m.art ?: "none"
+        if (v.tag === k) return
+        v.tag = k
+        if (m.art != null) { v.setImageBitmap(m.art); v.clearColorFilter(); v.background = null; v.setPadding(0, 0, 0, 0) }
+        else {
+            v.setImageResource(R.drawable.ic_music); v.setColorFilter(Color.WHITE)
+            v.background = roundBg(Col.FILL, 0f); val p = v.context.dp(4); v.setPadding(p, p, p, p)
+        }
+    }
+
+    private fun artView(ctx: Context, r: Float) = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; roundCorners(r) }
+
+    fun compact(e: Env, i: Item): Content {
+        val m = M(e)
+        return when (i) {
+            is Item.Media -> {
+                val art = artView(e.ctx, m.lead * 0.3f)
+                val wave = WaveView(e.ctx)
+                frame(e, compactKey(i), art, m.lead, m.lead, wave, (m.lead * 1.05f).toInt(), (m.lead * 0.72f).toInt()) {
+                    IslandState.media?.let { md -> setArt(art, md); wave.color = md.color; wave.playing = md.playing }
+                }
+            }
+            is Item.Act -> {
+                val (res, tint) = kindIcon(i.a.kind)
+                val icon = e.ctx.tinted(res, tint)
+                val (txt, tw) = sideText(e, tint, chronoText(i.a), end = true)
+                frame(e, compactKey(i), icon, m.lead, m.lead, txt, tw, m.h) {
+                    IslandState.acts[i.key]?.let { txt.text = chronoText(it) }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ burbuja
+
+    fun bubble(e: Env, i: Item): View = when (i) {
+        is Item.Media -> artView(e.ctx, 0f).apply { ovalClip(); IslandState.media?.let { setArt(this, it) } }
+        is Item.Act -> kindIcon(i.a.kind).let { (res, tint) ->
+            e.ctx.tinted(res, tint).apply { val p = (e.idleH * 0.22f).toInt(); setPadding(p, p, p, p) }
+        }
+    }
+
+    // ------------------------------------------------------------ expandido
+
+    fun expanded(e: Env, i: Item): Content = when (i) {
+        is Item.Media -> expMedia(e)
+        is Item.Act -> when (i.a.kind) {
+            Kind.INCOMING -> expIncoming(e, i.key)
+            Kind.CALL -> expCall(e, i.key)
+            else -> expActivity(e, i.key)
+        }
+    }
+
+    private fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
+
+    private fun expMedia(e: Env): Content {
+        val ctx = e.ctx
+        val col = ctx.column().apply { setPadding(e.dp(20), e.dp(20), e.dp(20), e.dp(12)) }
+
+        val top = ctx.row()
+        val art = artView(ctx, e.dp(14).toFloat())
+        top.addView(art, lp(e.dp(60), e.dp(60)).apply { marginEnd = e.dp(14) })
+        val texts = ctx.column()
+        val title = ctx.label(16f, bold = true)
+        val artist = ctx.label(14f, Col.GRAY)
+        texts.addView(title)
+        texts.addView(artist, lp(-2, -2).apply { topMargin = e.dp(4) })
+        top.addView(texts, lp(0, -2, 1f))
+        val wave = WaveView(ctx)
+        top.addView(wave, lp(e.dp(26), e.dp(22)).apply { marginStart = e.dp(10) })
+        col.addView(top)
+
+        val prog = ctx.row()
+        val pos = ctx.label(11f, Col.GRAY).apply { tabular() }
+        val rem = ctx.label(11f, Col.GRAY).apply { tabular(); gravity = Gravity.END }
+        val seek = SeekView(ctx)
+        prog.addView(pos, lp(e.dp(40), -2))
+        prog.addView(seek, lp(0, e.dp(24), 1f).apply { marginStart = e.dp(6); marginEnd = e.dp(6) })
+        prog.addView(rem, lp(e.dp(44), -2))
+        col.addView(prog, lp(-1, -2).apply { topMargin = e.dp(12) })
+
+        val tc = { IslandState.media?.controller?.transportControls }
+        val ctr = ctx.row(Gravity.CENTER)
+        val prev = ctx.circleButton(R.drawable.ic_prev, Color.TRANSPARENT, Color.WHITE, 48, 8) { tc()?.skipToPrevious(); e.poke() }
+        val play = ctx.circleButton(R.drawable.ic_pause, Color.TRANSPARENT, Color.WHITE, 56, 6) {
+            if (IslandState.media?.playing == true) tc()?.pause() else tc()?.play(); e.poke()
+        }
+        val next = ctx.circleButton(R.drawable.ic_next, Color.TRANSPARENT, Color.WHITE, 48, 8) { tc()?.skipToNext(); e.poke() }
+        ctr.addView(prev); ctr.addView(ctx.space(e.dp(30))); ctr.addView(play); ctr.addView(ctx.space(e.dp(30))); ctr.addView(next)
+        col.addView(ctr, lp(-1, -2).apply { topMargin = e.dp(4) })
+
+        fun showTimes(p: Long, d: Long) { pos.text = fmtTime(p); rem.text = "-" + fmtTime(d - p) }
+        seek.onDrag = { f -> e.poke(); val d = IslandState.media?.duration ?: 0L; showTimes((d * f).toLong(), d) }
+        seek.onSeek = { f ->
+            val md = IslandState.media
+            if (md != null && md.duration > 0) md.controller?.transportControls?.seekTo((md.duration * f).toLong())
+            e.poke()
+        }
+
+        val bind = {
+            IslandState.media?.let { md ->
+                setArt(art, md)
+                if (title.text != md.title) title.text = md.title
+                if (artist.text != md.artist) artist.text = md.artist
+                wave.color = md.color
+                wave.playing = md.playing
+                play.setRes(if (md.playing) R.drawable.ic_pause else R.drawable.ic_play)
+                prog.visibility = if (md.duration > 0) View.VISIBLE else View.INVISIBLE
+                if (!seek.dragging && md.duration > 0) {
+                    val p = md.currentPos().coerceIn(0L, md.duration)
+                    seek.fraction = p.toFloat() / md.duration
+                    showTimes(p, md.duration)
+                }
+            }
+            Unit
+        }
+        bind()
+        return Content("e:media", col, e.expW, e.dp(204), bind)
+    }
+
+    private fun avatarView(e: Env) = ImageView(e.ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; ovalClip() }
+
+    private fun setAvatar(v: ImageView, a: LiveAct) {
+        if (a.avatar != null) {
+            if (v.tag !== a.avatar) { v.tag = a.avatar; v.setImageDrawable(a.avatar); v.clearColorFilter(); v.background = null; v.setPadding(0, 0, 0, 0) }
+        } else if (v.tag != "default") {
+            v.tag = "default"
+            v.setImageResource(R.drawable.ic_phone); v.setColorFilter(Color.WHITE); v.background = circleBg(Col.FILL)
+            val p = v.context.dp(12); v.setPadding(p, p, p, p)
+        }
+    }
+
+    private fun expIncoming(e: Env, key: String): Content {
+        val ctx = e.ctx
+        val r = ctx.row().apply { setPadding(e.dp(14), 0, e.dp(14), 0) }
+        val av = avatarView(e)
+        r.addView(av, lp(e.dp(50), e.dp(50)).apply { marginEnd = e.dp(12) })
+        val c = ctx.column()
+        val sub = ctx.label(13f, Col.GRAY)
+        val name = ctx.label(19f, bold = true)
+        c.addView(sub); c.addView(name, lp(-2, -2).apply { topMargin = e.dp(3) })
+        r.addView(c, lp(0, -2, 1f))
+        val decline = ctx.circleButton(R.drawable.ic_call_end, Col.RED, Color.WHITE, 50, 12) {
+            if (!sendPending(ctx, IslandState.acts[key]?.decline)) IslandState.remove(key)
+        }
+        val accept = ctx.circleButton(R.drawable.ic_phone, Col.GREEN, Color.WHITE, 50, 12) {
+            val a = IslandState.acts[key]
+            if (!sendPending(ctx, a?.answer)) { if (a?.intent != null) e.open(a.intent, a.pkg) else IslandState.remove(key) }
+        }
+        r.addView(decline); r.addView(ctx.space(e.dp(12))); r.addView(accept)
+        val bind = {
+            IslandState.acts[key]?.let { a -> sub.text = a.appName.ifBlank { "Llamada" }; name.text = a.title; setAvatar(av, a) }
+            Unit
+        }
+        bind()
+        return Content("e:$key", r, e.expW, e.dp(84), bind)
+    }
+
+    private fun expCall(e: Env, key: String): Content {
+        val ctx = e.ctx
+        val r = ctx.row().apply { setPadding(e.dp(14), 0, e.dp(14), 0) }
+        val av = avatarView(e)
+        r.addView(av, lp(e.dp(50), e.dp(50)).apply { marginEnd = e.dp(12) })
+        val c = ctx.column()
+        val name = ctx.label(18f, bold = true)
+        val time = ctx.label(15f, Col.GREEN).apply { tabular() }
+        c.addView(name); c.addView(time, lp(-2, -2).apply { topMargin = e.dp(3) })
+        r.addView(c, lp(0, -2, 1f))
+        val hang = ctx.circleButton(R.drawable.ic_call_end, Col.RED, Color.WHITE, 50, 12) {
+            if (!sendPending(ctx, IslandState.acts[key]?.hangup)) IslandState.remove(key)
+        }
+        r.addView(hang)
+        val bind = {
+            IslandState.acts[key]?.let { a -> name.text = a.title; time.text = if (a.chrono) chronoText(a) else a.text; setAvatar(av, a) }
+            Unit
+        }
+        bind()
+        return Content("e:$key", r, e.expW, e.dp(84), bind)
+    }
+
+    private fun expActivity(e: Env, key: String): Content {
+        val ctx = e.ctx
+        val r = ctx.row().apply { setPadding(e.dp(16), 0, e.dp(18), 0) }
+        val icon = ImageView(ctx).apply { roundCorners(e.dp(10).toFloat()) }
+        r.addView(icon, lp(e.dp(44), e.dp(44)).apply { marginEnd = e.dp(12) })
+        val c = ctx.column()
+        val app = ctx.label(12f, Col.GRAY)
+        val title = ctx.label(16f, bold = true)
+        val text = ctx.label(13f, Col.LIGHT)
+        c.addView(app); c.addView(title, lp(-2, -2).apply { topMargin = e.dp(2) }); c.addView(text, lp(-2, -2).apply { topMargin = e.dp(2) })
+        r.addView(c, lp(0, -2, 1f))
+        val big = ctx.label(30f).apply { tabular(); typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) }
+        r.addView(big, lp(-2, -2).apply { marginStart = e.dp(8) })
+        val bind = {
+            IslandState.acts[key]?.let { a ->
+                if (icon.tag !== a.appIcon) { icon.tag = a.appIcon; icon.setImageDrawable(a.appIcon) }
+                app.text = a.appName; title.text = a.title; text.text = a.text
+                text.visibility = if (a.text.isBlank()) View.GONE else View.VISIBLE
+                big.setTextColor(kindIcon(a.kind).second)
+                big.visibility = if (a.chrono) View.VISIBLE else View.GONE
+                if (a.chrono) big.text = chronoText(a)
+            }
+            Unit
+        }
+        bind()
+        return Content("e:$key", r, e.expW, e.dp(88), bind)
+    }
+
+    // ------------------------------------------------------------ avisos
+
+    fun alert(e: Env, a: Alert, key: String): Content = when (a) {
+        is Alert.Notif -> notifCard(e, a, key)
+        is Alert.Charging -> batteryAlert(e, key, "Cargando", a.pct, Col.GREEN)
+        is Alert.LowBattery -> batteryAlert(e, key, "Batería baja", a.pct, Col.RED)
+        is Alert.Ringer -> ringer(e, key, a.mode)
+        is Alert.Headphones -> headphones(e, key, a.name)
+    }
+
+    private fun batteryAlert(e: Env, key: String, label: String, pct: Int, color: Int): Content {
+        val m = M(e)
+        val (left, lw) = sideText(e, Color.WHITE, label, end = false)
+        left.typeface = Typeface.DEFAULT
+        val (pctText, pw) = sideText(e, color, "$pct%", end = true)
+        val bw = (m.h * 0.9f).toInt()
+        val bat = BatteryView(e.ctx).apply { level = pct / 100f; this.color = color }
+        val right = e.ctx.row(Gravity.END or Gravity.CENTER_VERTICAL)
+        right.addView(pctText, lp(pw, -2).apply { marginEnd = e.dp(4) })
+        right.addView(bat, lp(bw, (m.h * 0.44f).toInt()))
+        return frame(e, key, left, lw, m.h, right, pw + e.dp(4) + bw, m.h) {}
+    }
+
+    private fun ringer(e: Env, key: String, mode: Int): Content {
+        val m = M(e)
+        val (res, color, word) = when (mode) {
+            AudioManager.RINGER_MODE_SILENT -> Triple(R.drawable.ic_bell_off, Col.RED, "Silencio")
+            AudioManager.RINGER_MODE_VIBRATE -> Triple(R.drawable.ic_vibrate, Col.ORANGE, "Vibración")
+            else -> Triple(R.drawable.ic_bell, Col.FILL, "Sonido")
+        }
+        val pill = e.ctx.tinted(res, Color.WHITE).apply {
+            background = roundBg(color, m.lead / 2f)
+            val p = (m.lead * 0.2f).toInt(); setPadding(p, p, p, p)
+        }
+        val pw = (m.lead * 1.5f).toInt()
+        val (txt, tw) = sideText(e, if (mode == AudioManager.RINGER_MODE_NORMAL) Color.WHITE else color, word, end = true)
+        return frame(e, key, pill, pw, m.lead, txt, tw, m.h) {}
+    }
+
+    private fun headphones(e: Env, key: String, name: String): Content {
+        val ctx = e.ctx
+        val r = ctx.row().apply { setPadding(e.dp(14), 0, e.dp(18), 0) }
+        val icon = ctx.tinted(R.drawable.ic_headphones, Color.WHITE).apply {
+            background = circleBg(Col.FILL); val p = e.dp(10); setPadding(p, p, p, p)
+        }
+        r.addView(icon, lp(e.dp(44), e.dp(44)).apply { marginEnd = e.dp(12) })
+        val c = ctx.column()
+        c.addView(ctx.label(16f, bold = true).apply { text = name })
+        c.addView(ctx.label(13f, Col.GREEN).apply { text = "Conectado" }, lp(-2, -2).apply { topMargin = e.dp(3) })
+        r.addView(c, lp(0, -2, 1f))
+        return Content(key, r, minOf(e.expW, e.dp(320)), e.dp(68))
+    }
+
+    private fun notifCard(e: Env, a: Alert.Notif, key: String): Content {
+        val ctx = e.ctx
+        val r = ctx.row().apply { setPadding(e.dp(14), 0, e.dp(18), 0) }
+        val icon = ImageView(ctx).apply { setImageDrawable(a.icon); scaleType = ImageView.ScaleType.CENTER_CROP; roundCorners(e.dp(12).toFloat()) }
+        r.addView(icon, lp(e.dp(46), e.dp(46)).apply { marginEnd = e.dp(12) })
+        val c = ctx.column()
+        c.addView(ctx.label(12f, Col.GRAY).apply { text = a.app })
+        c.addView(ctx.label(15f, bold = true).apply { text = a.title }, lp(-2, -2).apply { topMargin = e.dp(2) })
+        if (a.text.isNotBlank()) c.addView(ctx.label(14f, Col.LIGHT).apply { text = a.text }, lp(-2, -2).apply { topMargin = e.dp(2) })
+        r.addView(c, lp(0, -2, 1f))
+        return Content(key, r, e.expW, e.dp(80))
+    }
+}

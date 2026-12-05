@@ -1,85 +1,201 @@
 package com.island.s26
 
 import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Person
 import android.content.ComponentName
 import android.graphics.Bitmap
+import android.graphics.drawable.Drawable
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
+import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
-/** Escucha notificaciones nuevas y la sesión de música activa (Spotify, YouTube Music, etc.). */
+/** Lee notificaciones, llamadas, temporizadores, navegación y la música que suena. */
 class IslandNotificationService : NotificationListenerService() {
 
     private var msm: MediaSessionManager? = null
     private var controller: MediaController? = null
+    private var pausedAt = 0L
+    private var lastArt: Bitmap? = null
+    private var lastColor = 0
+    private val seen = HashSet<String>()
+    private val appIcons = HashMap<String, Drawable?>()
+    private val appNames = HashMap<String, String>()
+
+    // ------------------------------------------------------------ música
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
-        pickController(list ?: emptyList())
+        pickController(list.orEmpty())
     }
 
     private val mediaCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = publishMedia()
         override fun onPlaybackStateChanged(state: PlaybackState?) = publishMedia()
-        override fun onSessionDestroyed() { controller = null; IslandBus.post(IslandEvent.MediaStopped) }
+        override fun onSessionDestroyed() {
+            controller = null
+            IslandState.setMedia(null)
+            refreshSessions()
+        }
+    }
+
+    private fun me() = ComponentName(this, IslandNotificationService::class.java)
+
+    private fun refreshSessions() {
+        runCatching { pickController(msm?.getActiveSessions(me()).orEmpty()) }
     }
 
     override fun onListenerConnected() {
         msm = getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager
-        val me = ComponentName(this, IslandNotificationService::class.java)
-        msm?.addOnActiveSessionsChangedListener(sessionsListener, me)
-        pickController(msm?.getActiveSessions(me) ?: emptyList())
+        runCatching { msm?.addOnActiveSessionsChangedListener(sessionsListener, me()) }
+        refreshSessions()
+        runCatching { activeNotifications }.getOrNull()?.forEach { handle(it, null, initial = true) }
     }
 
     override fun onListenerDisconnected() {
-        msm?.removeOnActiveSessionsChangedListener(sessionsListener)
+        runCatching { msm?.removeOnActiveSessionsChangedListener(sessionsListener) }
         controller?.unregisterCallback(mediaCallback)
     }
 
     private fun pickController(list: List<MediaController>) {
         val best = list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: list.firstOrNull()
-        if (best?.sessionToken == controller?.sessionToken) return
+        if (best?.sessionToken == controller?.sessionToken && controller != null) return
         controller?.unregisterCallback(mediaCallback)
         controller = best
-        if (best == null) { IslandBus.post(IslandEvent.MediaStopped); return }
+        pausedAt = 0L
+        if (best == null) { IslandState.setMedia(null); return }
         best.registerCallback(mediaCallback)
         publishMedia()
     }
 
     private fun publishMedia() {
-        val c = controller ?: return
-        val md = c.metadata ?: return
-        val state = c.playbackState?.state
-        if (state == PlaybackState.STATE_STOPPED || state == PlaybackState.STATE_NONE) {
-            IslandBus.post(IslandEvent.MediaStopped); return
+        val c = controller ?: return IslandState.setMedia(null)
+        val md = c.metadata
+        val st = c.playbackState
+        if (md == null || st == null || st.state in setOf(PlaybackState.STATE_NONE, PlaybackState.STATE_STOPPED, PlaybackState.STATE_ERROR)) {
+            IslandState.setMedia(null); return
         }
-        val art: Bitmap? = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        val playing = st.state == PlaybackState.STATE_PLAYING || st.state == PlaybackState.STATE_BUFFERING
+        if (playing) pausedAt = 0L else if (pausedAt == 0L) pausedAt = System.currentTimeMillis()
+        val art = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        IslandBus.post(
-            IslandEvent.Media(
+            ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        if (art !== lastArt) { lastArt = art; lastColor = vibrantColor(art) }
+        IslandState.setMedia(
+            MediaInfo(
                 controller = c,
+                pkg = c.packageName,
                 title = md.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "",
-                artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "",
+                artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: "",
                 art = art,
-                playing = state == PlaybackState.STATE_PLAYING,
+                color = lastColor,
+                playing = playing,
+                pausedAt = pausedAt,
+                duration = md.getLong(MediaMetadata.METADATA_KEY_DURATION),
+                position = st.position,
+                posTime = st.lastPositionUpdateTime,
+                speed = if (st.playbackSpeed == 0f) 1f else st.playbackSpeed,
+                intent = c.sessionActivity,
             )
         )
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
-        val n = sbn.notification
-        if (sbn.isOngoing) return                                   // música, descargas, etc.
-        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return // resumen de grupo duplicado
+    // ------------------------------------------------------------ notificaciones
+
+    override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap?) = handle(sbn, rankingMap, initial = false)
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        seen.remove(sbn.key)
+        IslandState.remove(sbn.key)
+    }
+
+    private fun handle(sbn: StatusBarNotification, ranking: RankingMap?, initial: Boolean) {
         if (sbn.packageName == packageName) return
+        val n = sbn.notification ?: return
         val ex = n.extras
-        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
-        val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))
-            ?.toString() ?: ""
-        val icon = runCatching {
-            (n.getLargeIcon() ?: n.smallIcon)?.loadDrawable(this)
-        }.getOrNull() ?: runCatching { packageManager.getApplicationIcon(sbn.packageName) }.getOrNull()
-        IslandBus.post(IslandEvent.Notif(icon, title, text, n.contentIntent))
+        if ((ex.getString(Notification.EXTRA_TEMPLATE) ?: "").contains("MediaStyle")) return
+
+        val act = runCatching { liveAct(sbn) }.getOrNull()
+        if (act != null) { seen.add(sbn.key); IslandState.put(act); return }
+        IslandState.remove(sbn.key)
+
+        val firstTime = seen.add(sbn.key)
+        if (initial || sbn.isOngoing) return
+        if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        if (!firstTime && (n.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0) return
+        if (ranking != null) {
+            val r = Ranking()
+            if (ranking.getRanking(sbn.key, r)) {
+                // Respeta "No molestar" y las notificaciones silenciosas.
+                if (!r.matchesInterruptionFilter() || r.importance < NotificationManager.IMPORTANCE_DEFAULT) return
+            }
+        }
+        val title = (ex.getCharSequence(Notification.EXTRA_TITLE) ?: ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE))
+            ?.toString() ?: return
+        val text = (ex.getCharSequence(Notification.EXTRA_TEXT) ?: ex.getCharSequence(Notification.EXTRA_BIG_TEXT))?.toString() ?: ""
+        val avatar = runCatching { n.getLargeIcon()?.loadDrawable(this) }.getOrNull()
+        IslandState.alert(Alert.Notif(avatar ?: appIcon(sbn.packageName), appName(sbn.packageName), title, text, n.contentIntent))
+    }
+
+    private fun liveAct(sbn: StatusBarNotification): LiveAct? {
+        val n = sbn.notification
+        val ex = n.extras
+        val cat = n.category
+        val callType = ex.getInt("android.callType", 0)
+        val chrono = ex.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)
+        val actions = n.actions.orEmpty()
+        fun action(rx: Regex) = actions.firstOrNull { rx.containsMatchIn(it.title?.toString()?.lowercase() ?: "") }?.actionIntent
+        val answerExtra = ex.pi("android.answerIntent")
+        val answer = answerExtra ?: action(ANSWER)
+        val decline = ex.pi("android.declineIntent") ?: action(DECLINE)
+        val hangup = ex.pi("android.hangUpIntent") ?: decline
+
+        val kind = when {
+            cat == Notification.CATEGORY_CALL && (sbn.isOngoing || callType != 0) ->
+                if (callType == 1 || callType == 3 || answerExtra != null || (callType == 0 && !chrono && answer != null)) Kind.INCOMING
+                else Kind.CALL
+            !sbn.isOngoing -> return null
+            cat == Notification.CATEGORY_NAVIGATION -> Kind.NAV
+            cat == Notification.CATEGORY_STOPWATCH || chrono -> Kind.TIMER
+            else -> return null
+        }
+        val person = ex.person("android.callPerson")?.name?.toString()
+        val title = person ?: ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+        val text = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
+        val avatar = runCatching { n.getLargeIcon()?.loadDrawable(this) }.getOrNull()
+        return LiveAct(
+            key = sbn.key, pkg = sbn.packageName, kind = kind,
+            appIcon = appIcon(sbn.packageName), avatar = avatar, appName = appName(sbn.packageName),
+            title = title, text = text, chrono = chrono, whenMs = n.`when`,
+            countDown = ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
+            intent = n.contentIntent ?: n.fullScreenIntent,
+            answer = answer, decline = decline, hangup = hangup,
+        )
+    }
+
+    private fun appIcon(pkg: String) = appIcons.getOrPut(pkg) { runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull() }
+
+    private fun appName(pkg: String) = appNames.getOrPut(pkg) {
+        runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+    }
+
+    companion object {
+        private val ANSWER = Regex("answer|contestar|responder|aceptar|atender")
+        private val DECLINE = Regex("decline|rechazar|colgar|finalizar|terminar|end|hang")
     }
 }
+
+@Suppress("DEPRECATION")
+private fun Bundle.pi(k: String): PendingIntent? = runCatching {
+    if (Build.VERSION.SDK_INT >= 33) getParcelable(k, PendingIntent::class.java) else getParcelable<PendingIntent>(k)
+}.getOrNull()
+
+@Suppress("DEPRECATION")
+private fun Bundle.person(k: String): Person? = runCatching {
+    if (Build.VERSION.SDK_INT >= 33) getParcelable(k, Person::class.java) else getParcelable<Person>(k)
+}.getOrNull()

@@ -5,304 +5,200 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Outline
-import android.graphics.Typeface
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
+import android.os.Build
 import android.view.GestureDetector
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
+import kotlin.math.abs
 
-/**
- * La píldora negra. Estados:
- *  IDLE            → píldora pequeña alrededor de la cámara
- *  MEDIA_COMPACT   → carátula a la izquierda, ecualizador a la derecha
- *  CHARGING        → rayo + porcentaje (3 s)
- *  NOTIF           → se expande con icono, título y texto
- *  MEDIA_EXPANDED  → tarjeta de música con controles
- */
+/** Gestos comunes: toque, pulsación larga y deslizar hacia arriba. */
+private fun gestures(v: View, tap: () -> Unit, long: () -> Unit, swipeUp: () -> Unit) =
+    GestureDetector(v.context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = true
+        override fun onSingleTapUp(e: MotionEvent): Boolean { tap(); return true }
+        override fun onLongPress(e: MotionEvent) {
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            long()
+        }
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+            if (vy < -500 && abs(vy) > abs(vx)) { swipeUp(); return true }
+            return false
+        }
+    })
+
+/** La píldora negra: cambia de forma con muelles y cambia el contenido con desenfoque. */
 @SuppressLint("ViewConstructor")
-class IslandView(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx) {
-
-    private enum class Mode { IDLE, MEDIA_COMPACT, CHARGING, NOTIF, MEDIA_EXPANDED }
-
-    var onTouchableChanged: ((Boolean) -> Unit)? = null
-
-    private val d = resources.displayMetrics.density
-    private fun dp(v: Number) = (v.toFloat() * d).toInt()
-    private val screenW get() = resources.displayMetrics.widthPixels
-
-    private var mode = Mode.IDLE
-    private var media: IslandEvent.Media? = null
-    private var notif: IslandEvent.Notif? = null
-    private var sizeAnim: ValueAnimator? = null
-    private val collapseRunnable = Runnable { goBase() }
+class IslandView(ctx: Context) : FrameLayout(ctx) {
+    var tapAction: () -> Unit = {}
+    var longAction: () -> Unit = {}
+    var swipeUpAction: () -> Unit = {}
+    var onWindowSize: (Int, Int) -> Unit = { _, _ -> }
 
     private val bg = GradientDrawable().apply { setColor(Color.BLACK) }
+    private val maxRadius = ctx.dp(42).toFloat()
     private var radius = 0f
-
-    // ---- Compacto ----
-    private val compactLeft = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-    private val compactRightText = TextView(ctx).apply {
-        setTextColor(0xFF30D158.toInt()); textSize = 13f; typeface = Typeface.DEFAULT_BOLD
-    }
-    private val compactWave = WaveView(ctx)
-    private val compact = FrameLayout(ctx)
-
-    // ---- Notificación ----
-    private val notifIcon = ImageView(ctx)
-    private val notifTitle = label(15f, true)
-    private val notifText = label(13f, false, 0xFFB0B0B0.toInt())
-    private val notifLayout = LinearLayout(ctx)
-
-    // ---- Música expandida ----
-    private val mArt = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-    private val mTitle = label(15f, true)
-    private val mArtist = label(13f, false, 0xFFB0B0B0.toInt())
-    private val mWave = WaveView(ctx)
-    private val mPlay = button(R.drawable.ic_pause, 44)
-    private val mediaLayout = LinearLayout(ctx)
+    private var w = 0f
+    private var h = 0f
+    private var tw = 0
+    private var th = 0
+    private val sw = Spring { w = it; applySize() }
+    private val sh = Spring { h = it; applySize() }
+    private var contentView: View? = null
+    private var shownAlpha = 1f
+    private var outlined = false
+    private var initialized = false
+    private val gd = gestures(this, { tapAction() }, { longAction() }, { swipeUpAction() })
 
     init {
         background = bg
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, radius)
+            override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, radius) }
         }
-        elevation = dp(6).toFloat()
-
-        // compacto: izquierda / derecha, dejando el hueco de la cámara en medio
-        val side = dp(22)
-        compact.addView(compactLeft, LayoutParams(side, side, Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = dp(8) })
-        compact.addView(compactRightText, LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(12) })
-        compact.addView(compactWave, LayoutParams(dp(20), dp(16), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(12) })
-        addView(compact, LayoutParams(-1, -1))
-
-        // notificación
-        notifLayout.orientation = LinearLayout.HORIZONTAL
-        notifLayout.gravity = Gravity.CENTER_VERTICAL
-        notifLayout.setPadding(dp(14), dp(10), dp(16), dp(10))
-        notifLayout.addView(notifIcon, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
-        val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(notifTitle); texts.addView(notifText)
-        notifLayout.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-        addView(notifLayout, LayoutParams(-1, -1))
-
-        // música expandida
-        mediaLayout.orientation = LinearLayout.VERTICAL
-        mediaLayout.setPadding(dp(18), dp(16), dp(18), dp(12))
-        val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        mArt.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(12).toFloat())
-        }
-        mArt.clipToOutline = true
-        top.addView(mArt, LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(12) })
-        val mt = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        mt.addView(mTitle); mt.addView(mArtist)
-        top.addView(mt, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(mWave, LinearLayout.LayoutParams(dp(26), dp(22)))
-        mediaLayout.addView(top)
-        val controls = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        val prev = button(R.drawable.ic_prev, 36)
-        val next = button(R.drawable.ic_next, 36)
-        prev.setOnClickListener { media?.controller?.transportControls?.skipToPrevious(); postponeCollapse() }
-        next.setOnClickListener { media?.controller?.transportControls?.skipToNext(); postponeCollapse() }
-        mPlay.setOnClickListener {
-            val m = media ?: return@setOnClickListener
-            if (m.playing) m.controller.transportControls.pause() else m.controller.transportControls.play()
-            postponeCollapse()
-        }
-        val gap = { View(ctx) }
-        controls.addView(prev); controls.addView(gap(), LinearLayout.LayoutParams(dp(36), 1))
-        controls.addView(mPlay); controls.addView(gap(), LinearLayout.LayoutParams(dp(36), 1))
-        controls.addView(next)
-        mediaLayout.addView(controls, LinearLayout.LayoutParams(-1, 0, 1f))
-        addView(mediaLayout, LayoutParams(-1, -1))
-
-        // gestos: toque y pulsación larga sobre la píldora
-        val gd = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent) = true
-            override fun onSingleTapUp(e: MotionEvent): Boolean { onTap(); return true }
-            override fun onLongPress(e: MotionEvent) {
-                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                if (mode == Mode.IDLE && media != null) setMode(Mode.MEDIA_EXPANDED) else goBase()
-            }
-        })
-        setOnTouchListener { _, ev -> gd.onTouchEvent(ev) }
-
-        showOnly(null)
-        layoutParams = LayoutParams(dp(prefs.idleWidth), dp(prefs.idleHeight))
-        setRadius(dp(prefs.idleHeight) / 2f)
-        alpha = if (prefs.showIdle) 1f else 0f
+        layoutParams = LayoutParams(1, 1, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        sw.onEnd = { settled() }
+        sh.onEnd = { settled() }
     }
 
-    // ------------------------------------------------------------------ API
-
-    fun handle(e: IslandEvent) {
-        when (e) {
-            is IslandEvent.Notif -> { notif = e; setMode(Mode.NOTIF) }
-            is IslandEvent.Media -> {
-                val firstTime = media == null
-                media = e
-                bindMedia()
-                when {
-                    mode == Mode.MEDIA_EXPANDED -> Unit
-                    mode == Mode.NOTIF || mode == Mode.CHARGING -> Unit // vuelve a la música al terminar
-                    firstTime -> setMode(Mode.MEDIA_EXPANDED)          // nueva canción → se abre un momento
-                    else -> setMode(Mode.MEDIA_COMPACT)
-                }
-            }
-            IslandEvent.MediaStopped -> { media = null; if (mode == Mode.MEDIA_COMPACT || mode == Mode.MEDIA_EXPANDED) goBase() }
-            is IslandEvent.Charging -> {
-                compactLeft.setImageResource(R.drawable.ic_bolt)
-                compactLeft.setColorFilter(0xFF30D158.toInt())
-                compactRightText.text = "${e.percent}%"
-                setMode(Mode.CHARGING)
-            }
+    fun show(c: Content) {
+        val growing = c.w.toFloat() * c.h > w * h
+        for (s in listOf(sw, sh)) {
+            s.stiffness = if (growing) 260f else 400f
+            s.damping = if (growing) 0.66f else 0.84f
         }
-    }
-
-    fun refreshPrefs() { if (mode == Mode.IDLE) setMode(Mode.IDLE, force = true) }
-
-    // -------------------------------------------------------------- estados
-
-    private fun onTap() {
-        when (mode) {
-            Mode.NOTIF -> { runCatching { notif?.intent?.send() }; goBase() }
-            Mode.MEDIA_COMPACT -> setMode(Mode.MEDIA_EXPANDED)
-            Mode.MEDIA_EXPANDED -> goBase()
-            Mode.IDLE -> if (media != null) setMode(Mode.MEDIA_EXPANDED)
-            Mode.CHARGING -> goBase()
+        tw = c.w; th = c.h
+        if (!initialized) {
+            initialized = true
+            onWindowSize(tw, th)
+            sw.snap(tw.toFloat()); sh.snap(th.toFloat())
+        } else {
+            // Ventana algo más grande durante la animación para que el rebote no se corte.
+            val slack = context.dp(12)
+            onWindowSize((maxOf(w, tw.toFloat()) * 1.08f).toInt() + slack, (maxOf(h, th.toFloat()) * 1.12f).toInt() + slack)
+            sw.animateTo(tw.toFloat()); sh.animateTo(th.toFloat())
         }
+        swap(c)
     }
 
-    private fun goBase() = setMode(if (media != null) Mode.MEDIA_COMPACT else Mode.IDLE)
+    private fun settled() { if (!sw.running && !sh.running) onWindowSize(tw, th) }
 
-    private fun postponeCollapse() {
-        removeCallbacks(collapseRunnable); postDelayed(collapseRunnable, 6000)
+    private fun applySize() {
+        val lp = layoutParams as LayoutParams
+        lp.width = w.toInt().coerceAtLeast(1)
+        lp.height = h.toInt().coerceAtLeast(1)
+        radius = minOf(h / 2f, maxRadius).coerceAtLeast(0f)
+        bg.cornerRadius = radius
+        layoutParams = lp
+        invalidateOutline()
     }
 
-    private fun setMode(m: Mode, force: Boolean = false) {
-        if (m == mode && !force && m != Mode.NOTIF && m != Mode.CHARGING) return
-        mode = m
-        removeCallbacks(collapseRunnable)
-        val idleW = dp(prefs.idleWidth)
-        val idleH = dp(prefs.idleHeight)
-        val wide = screenW - dp(20)
-
-        when (m) {
-            Mode.IDLE -> {
-                showOnly(null)
-                animateTo(idleW, idleH, idleH / 2f)
-                animate().alpha(if (prefs.showIdle) 1f else 0f).setDuration(250).start()
-                onTouchableChanged?.invoke(prefs.showIdle)
-                return
-            }
-            Mode.MEDIA_COMPACT -> {
-                bindMedia()
-                showOnly(compact); compactWave.visibility = VISIBLE; compactRightText.visibility = GONE
-                animateTo(idleW + dp(110), idleH, idleH / 2f)
-            }
-            Mode.CHARGING -> {
-                showOnly(compact); compactWave.visibility = GONE; compactRightText.visibility = VISIBLE
-                animateTo(idleW + dp(110), idleH, idleH / 2f)
-                postDelayed(collapseRunnable, 3000)
-            }
-            Mode.NOTIF -> {
-                val n = notif ?: return goBase()
-                notifIcon.setImageDrawable(n.icon)
-                notifTitle.text = n.title
-                notifText.text = n.text
-                showOnly(notifLayout)
-                animateTo(wide, dp(72), dp(36).toFloat())
-                postDelayed(collapseRunnable, prefs.notifSeconds * 1000L)
-            }
-            Mode.MEDIA_EXPANDED -> {
-                bindMedia()
-                showOnly(mediaLayout)
-                animateTo(wide, dp(160), dp(40).toFloat())
-                postDelayed(collapseRunnable, 6000)
-            }
+    private fun swap(c: Content) {
+        val old = contentView
+        if (old === c.view) return
+        if (old != null) {
+            old.animate().cancel()
+            old.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f).setStartDelay(0).setDuration(120)
+                .withEndAction { removeView(old) }.start()
+            blur(old, 0f, 16f, 120)
         }
-        animate().alpha(1f).setDuration(150).start()
-        onTouchableChanged?.invoke(true)
+        val v = c.view
+        (v.parent as? ViewGroup)?.removeView(v)
+        addView(v, LayoutParams(c.w, c.h, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        v.alpha = 0f; v.scaleX = 0.9f; v.scaleY = 0.9f
+        v.pivotX = c.w / 2f
+        v.pivotY = if (c.h > context.dp(60)) 0f else c.h / 2f
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(70).setDuration(300)
+            .setInterpolator(DecelerateInterpolator()).start()
+        blur(v, 18f, 0f, 340)
+        contentView = v
     }
 
-    private fun bindMedia() {
-        val m = media ?: return
-        if (mode != Mode.CHARGING) {
-            compactLeft.clearColorFilter()
-            if (m.art != null) compactLeft.setImageBitmap(m.art)
-            else { compactLeft.setImageResource(R.drawable.ic_music); compactLeft.setColorFilter(Color.WHITE) }
-            compactLeft.outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) = o.setOval(0, 0, v.width, v.height)
-            }
-            compactLeft.clipToOutline = true
-        }
-        if (m.art != null) mArt.setImageBitmap(m.art) else mArt.setImageResource(R.drawable.ic_music)
-        mTitle.text = m.title
-        mArtist.text = m.artist
-        mPlay.setImageResource(if (m.playing) R.drawable.ic_pause else R.drawable.ic_play)
-        compactWave.playing = m.playing
-        mWave.playing = m.playing
-    }
-
-    private fun showOnly(v: View?) {
-        for (child in listOf(compact, notifLayout, mediaLayout)) {
-            if (child === v) {
-                child.visibility = VISIBLE
-                child.alpha = 0f
-                child.animate().alpha(1f).setStartDelay(120).setDuration(200).start()
-            } else {
-                child.animate().cancel()
-                child.visibility = GONE
-            }
-        }
-        if (v !== compact) compactLeft.clipToOutline = false
-    }
-
-    // ----------------------------------------------------------- animación
-
-    private fun animateTo(w: Int, h: Int, r: Float) {
-        sizeAnim?.cancel()
-        val lp = layoutParams
-        val w0 = lp.width; val h0 = lp.height; val r0 = radius
-        val shrinking = w < w0
-        sizeAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = if (shrinking) 380 else 480
-            interpolator = OvershootInterpolator(if (shrinking) 0.6f else 1.1f)
+    private fun blur(v: View, from: Float, to: Float, ms: Long) {
+        if (Build.VERSION.SDK_INT < 31) return
+        ValueAnimator.ofFloat(from, to).apply {
+            duration = ms
             addUpdateListener {
-                val f = it.animatedValue as Float
-                lp.width = (w0 + (w - w0) * f).toInt().coerceAtLeast(1)
-                lp.height = (h0 + (h - h0) * f).toInt().coerceAtLeast(1)
-                setRadius(r0 + (r - r0) * f.coerceIn(0f, 1f))
-                layoutParams = lp
+                val r = it.animatedValue as Float
+                v.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
             }
             start()
         }
     }
 
-    private fun setRadius(r: Float) {
-        radius = r; bg.cornerRadius = r; invalidateOutline()
+    fun setShown(visible: Boolean) {
+        val a = if (visible) 1f else 0f
+        if (a == shownAlpha) return
+        shownAlpha = a
+        if (!outlined) animate().alpha(a).setDuration(220).setInterpolator(LinearInterpolator()).start()
     }
 
-    // ------------------------------------------------------------- helpers
-
-    private fun label(size: Float, bold: Boolean, color: Int = Color.WHITE) = TextView(context).apply {
-        textSize = size; setTextColor(color); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-        if (bold) typeface = Typeface.DEFAULT_BOLD
+    /** Mientras ajustas tamaño/posición, se ve con borde y semitransparente para alinearla con la cámara. */
+    fun flashOutline() {
+        outlined = true
+        bg.setStroke(context.dp(1.5f), 0xDDFFFFFF.toInt())
+        animate().alpha(0.7f).setDuration(120).setInterpolator(LinearInterpolator()).start()
+        removeCallbacks(unflash)
+        postDelayed(unflash, 2000)
     }
 
-    private fun button(res: Int, sizeDp: Int) = ImageView(context).apply {
-        setImageResource(res)
-        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
-        setPadding(dp(4), dp(4), dp(4), dp(4))
-        isClickable = true
+    private val unflash = Runnable {
+        outlined = false
+        bg.setStroke(0, Color.TRANSPARENT)
+        animate().alpha(shownAlpha).setDuration(250).setInterpolator(LinearInterpolator()).start()
     }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val s = if (h < context.dp(60)) 0.92f else 0.97f
+                animate().scaleX(s).scaleY(s).setDuration(140).setInterpolator(DecelerateInterpolator()).start()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                animate().scaleX(1f).scaleY(1f).setDuration(450).setInterpolator(OvershootInterpolator(2.5f)).start()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean = gd.onTouchEvent(ev)
+}
+
+/** El circulito al lado de la isla cuando hay dos actividades a la vez (como en iPhone). */
+@SuppressLint("ViewConstructor")
+class BubbleView(ctx: Context) : FrameLayout(ctx) {
+    var tapAction: () -> Unit = {}
+    var longAction: () -> Unit = {}
+    private var cur: View? = null
+    private val gd = gestures(this, { tapAction() }, { longAction() }, {})
+
+    init {
+        background = circleBg(Color.BLACK)
+        ovalClip()
+        alpha = 0f; scaleX = 0.3f; scaleY = 0.3f
+    }
+
+    fun show(v: View?) {
+        if (v == null) {
+            animate().alpha(0f).scaleX(0.3f).scaleY(0.3f).setDuration(180).setInterpolator(DecelerateInterpolator()).start()
+            return
+        }
+        cur?.let { removeView(it) }
+        cur = v
+        addView(v, LayoutParams(-1, -1))
+        animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(450).setInterpolator(OvershootInterpolator(1.8f)).start()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean = gd.onTouchEvent(ev)
 }

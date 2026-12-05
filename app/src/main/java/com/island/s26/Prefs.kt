@@ -1,23 +1,45 @@
 package com.island.s26
 
 import android.content.Context
+import android.content.SharedPreferences
 
-/** Ajustes guardados (en dp). Valores por defecto pensados para el agujero central del S26. */
+/** Ajustes guardados. Los tamaños van en dp. */
 class Prefs(ctx: Context) {
-    private val sp = ctx.getSharedPreferences("island", Context.MODE_PRIVATE)
+    val sp: SharedPreferences = ctx.getSharedPreferences("island2", Context.MODE_PRIVATE)
 
-    var offsetY: Int
-        get() = sp.getInt("offsetY", 0); set(v) = sp.edit().putInt("offsetY", v).apply()
-    var idleWidth: Int
-        get() = sp.getInt("idleWidth", 96); set(v) = sp.edit().putInt("idleWidth", v).apply()
-    var idleHeight: Int
-        get() = sp.getInt("idleHeight", 30); set(v) = sp.edit().putInt("idleHeight", v).apply()
-    var showIdle: Boolean
-        get() = sp.getBoolean("showIdle", true); set(v) = sp.edit().putBoolean("showIdle", v).apply()
-    var notifSeconds: Int
-        get() = sp.getInt("notifSeconds", 4); set(v) = sp.edit().putInt("notifSeconds", v).apply()
+    fun int(k: String): Int = sp.getInt(k, INTS[k] ?: 0)
+    fun setInt(k: String, v: Int) = sp.edit().putInt(k, v).apply()
+    fun on(k: String): Boolean = sp.getBoolean(k, FEATURES.firstOrNull { it.key == k }?.def ?: true)
+    fun setOn(k: String, v: Boolean) = sp.edit().putBoolean(k, v).apply()
+    fun reset() = sp.edit().clear().apply()
+
+    val width: Int get() = int(W)
+    val height: Int get() = int(H)
+    val offsetX: Int get() = int(X)
+    val offsetY: Int get() = int(Y)
+    val notifSeconds: Int get() = int(SECS)
+
+    data class Feature(val key: String, val label: String, val def: Boolean = true)
 
     companion object {
-        const val ACTION_CHANGED = "com.island.s26.PREFS_CHANGED"
+        const val W = "width"
+        const val H = "height"
+        const val X = "offX"
+        const val Y = "offY"
+        const val SECS = "notifSecs"
+        val INTS = mapOf(W to 84, H to 26, X to 0, Y to 0, SECS to 4)
+
+        val FEATURES = listOf(
+            Feature("notifs", "Notificaciones"),
+            Feature("music", "Música"),
+            Feature("calls", "Llamadas"),
+            Feature("timers", "Temporizadores y cronómetros"),
+            Feature("nav", "Navegación (Maps)"),
+            Feature("battery", "Carga y batería baja"),
+            Feature("ringer", "Modo silencio / vibración"),
+            Feature("headphones", "Auriculares conectados"),
+            Feature("showIdle", "Mostrar la isla cuando está vacía"),
+            Feature("hideLandscape", "Ocultar en horizontal (vídeos, juegos)"),
+        )
     }
 }

@@ -5,32 +5,81 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
+import android.view.WindowManager.LayoutParams as WLP
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
 
-/** Dibuja la isla en una ventana de accesibilidad, por encima de la barra de estado. */
-class IslandAccessibilityService : AccessibilityService() {
+/** Dibuja la isla y la burbuja por encima de todo, y escucha batería, modo silencio y auriculares. */
+class IslandAccessibilityService : AccessibilityService(), IslandController.Host {
 
     private lateinit var wm: WindowManager
     private lateinit var prefs: Prefs
-    private var container: FrameLayout? = null
-    private var island: IslandView? = null
-    private lateinit var lp: WindowManager.LayoutParams
+    private lateinit var islandBox: FrameLayout
+    private lateinit var island: IslandView
+    private lateinit var bubble: BubbleView
+    private lateinit var lpI: WLP
+    private lateinit var lpB: WLP
+    private var controller: IslandController? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var bubbleShown = false
+    private var bubbleOffset = 0
+    private var hiddenByLandscape = false
+    private var lowShown = false
+    private var audioReady = false
+    private var lastHeadphones = 0L
+
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        position()
+        applyOrientation()
+        controller?.onPrefsChanged()
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
-                Intent.ACTION_POWER_CONNECTED -> {
-                    val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
-                    IslandBus.post(IslandEvent.Charging(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)))
+                Intent.ACTION_POWER_CONNECTED -> IslandState.alert(Alert.Charging(batteryPct()))
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                    if (level < 0) return
+                    val pct = level * 100 / scale.coerceAtLeast(1)
+                    val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+                    if (plugged || pct > 25) lowShown = false
+                    else if (pct <= 20 && !lowShown) {
+                        lowShown = true
+                        if (!isInitialStickyBroadcast) IslandState.alert(Alert.LowBattery(pct))
+                    }
                 }
-                Prefs.ACTION_CHANGED -> { positionWindow(); island?.refreshPrefs() }
+                AudioManager.RINGER_MODE_CHANGED_ACTION -> if (!isInitialStickyBroadcast) {
+                    IslandState.alert(Alert.Ringer(i.getIntExtra(AudioManager.EXTRA_RINGER_MODE, AudioManager.RINGER_MODE_NORMAL)))
+                }
             }
+        }
+    }
+
+    private val audioCb = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            if (!audioReady) return
+            val d = added.firstOrNull { it.isSink && it.type in HEADSET_TYPES } ?: return
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastHeadphones < 4000) return
+            lastHeadphones = now
+            val name = d.productName?.toString()?.takeIf { it.isNotBlank() && it != Build.MODEL } ?: "Auriculares"
+            IslandState.alert(Alert.Headphones(name))
         }
     }
 
@@ -38,60 +87,124 @@ class IslandAccessibilityService : AccessibilityService() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = Prefs(this)
 
-        val iv = IslandView(this, prefs)
-        // Contenedor WRAP_CONTENT: la ventana mide lo mismo que la píldora,
-        // así los toques fuera de ella llegan normal a las apps.
-        val box = FrameLayout(this).apply { clipChildren = false; addView(iv) }
-        lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
-        }
-        iv.onTouchableChanged = { touchable ->
-            val f = if (touchable) lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-                    else lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            if (f != lp.flags) { lp.flags = f; runCatching { wm.updateViewLayout(box, lp) } }
-        }
-        wm.addView(box, lp)
-        container = box; island = iv
-        positionWindow()
+        island = IslandView(this)
+        islandBox = FrameLayout(this).apply { clipChildren = false; addView(island) }
+        lpI = overlayParams()
+        island.onWindowSize = { w, h -> lpI.width = w; lpI.height = h; update(islandBox, lpI) }
+        wm.addView(islandBox, lpI)
 
-        IslandBus.listener = { iv.handle(it) }
-        IslandBus.lastMedia?.let { iv.handle(it) }
+        bubble = BubbleView(this)
+        lpB = overlayParams().apply { flags = flags or WLP.FLAG_NOT_TOUCHABLE }
+        wm.addView(bubble, lpB)
 
-        val f = IntentFilter().apply { addAction(Intent.ACTION_POWER_CONNECTED); addAction(Prefs.ACTION_CHANGED) }
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, RECEIVER_EXPORTED)
-        else registerReceiver(receiver, f)
+        position()
+        controller = IslandController(this, prefs, island, bubble, this)
+        prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
+
+        val f = IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, RECEIVER_NOT_EXPORTED) else registerReceiver(receiver, f)
+
+        (getSystemService(AUDIO_SERVICE) as AudioManager).registerAudioDeviceCallback(audioCb, main)
+        main.postDelayed({ audioReady = true }, 2000)
+        applyOrientation()
     }
 
-    /** Centra la píldora verticalmente sobre la cámara (agujero de la pantalla). */
-    private fun positionWindow() {
-        val box = container ?: return
-        val d = resources.displayMetrics.density
-        val idleH = prefs.idleHeight * d
-        val cutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-            wm.currentWindowMetrics.windowInsets.displayCutout else null
-        val hole = cutout?.boundingRectTop
-        val top = if (hole != null && !hole.isEmpty) hole.centerY() - idleH / 2f else 10 * d
-        lp.y = (top + prefs.offsetY * d).toInt().coerceAtLeast(0)
-        runCatching { wm.updateViewLayout(box, lp) }
+    private fun overlayParams() = WLP(
+        1, 1,
+        WLP.TYPE_ACCESSIBILITY_OVERLAY,
+        WLP.FLAG_NOT_FOCUSABLE or WLP.FLAG_LAYOUT_IN_SCREEN or WLP.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WLP.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                                    else WLP.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        if (Build.VERSION.SDK_INT >= 30) setFitInsetsTypes(0)
     }
+
+    private fun dp(v: Number) = (this as Context).dp(v)
+
+    /** Centra la isla sobre la cámara y aplica los ajustes de posición. */
+    private fun position() {
+        val h = dp(prefs.height)
+        var centerY = dp(18).toFloat()
+        var dx = 0
+        if (Build.VERSION.SDK_INT >= 30) {
+            val m = wm.currentWindowMetrics
+            val hole = m.windowInsets.displayCutout?.boundingRectTop
+            if (hole != null && !hole.isEmpty) {
+                centerY = hole.exactCenterY()
+                dx = (hole.exactCenterX() - m.bounds.width() / 2f).toInt()
+            }
+        }
+        lpI.y = (centerY - h / 2f + dp(prefs.offsetY)).toInt().coerceAtLeast(0)
+        lpI.x = dx + dp(prefs.offsetX)
+        lpB.width = h; lpB.height = h
+        lpB.y = lpI.y
+        lpB.x = lpI.x + bubbleOffset
+        update(islandBox, lpI)
+        update(bubble, lpB)
+    }
+
+    private fun update(v: View, lp: WLP) { runCatching { wm.updateViewLayout(v, lp) } }
+
+    private fun setTouchable(v: View, lp: WLP, t: Boolean) {
+        val f = if (t) lp.flags and WLP.FLAG_NOT_TOUCHABLE.inv() else lp.flags or WLP.FLAG_NOT_TOUCHABLE
+        if (f != lp.flags) { lp.flags = f; update(v, lp) }
+    }
+
+    override fun setIslandTouchable(t: Boolean) = setTouchable(islandBox, lpI, t && !hiddenByLandscape)
+
+    override fun placeBubble(visible: Boolean, offsetFromCenter: Int) {
+        if (visible == bubbleShown && offsetFromCenter == bubbleOffset) return
+        bubbleShown = visible
+        bubbleOffset = offsetFromCenter
+        lpB.x = lpI.x + offsetFromCenter
+        update(bubble, lpB)
+        setTouchable(bubble, lpB, visible && !hiddenByLandscape)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        main.postDelayed({ position(); applyOrientation() }, 300)
+    }
+
+    private fun applyOrientation() {
+        val hide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && prefs.on("hideLandscape")
+        if (hide == hiddenByLandscape) return
+        hiddenByLandscape = hide
+        val vis = if (hide) View.GONE else View.VISIBLE
+        islandBox.visibility = vis
+        bubble.visibility = vis
+        if (hide) { setTouchable(islandBox, lpI, false); setTouchable(bubble, lpB, false) }
+        controller?.setHidden(hide)
+    }
+
+    private fun batteryPct() = (getSystemService(BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
-        IslandBus.listener = null
+        controller?.destroy()
+        runCatching { prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener) }
         runCatching { unregisterReceiver(receiver) }
-        container?.let { runCatching { wm.removeView(it) } }
+        runCatching { (getSystemService(AUDIO_SERVICE) as AudioManager).unregisterAudioDeviceCallback(audioCb) }
+        runCatching { wm.removeView(islandBox) }
+        runCatching { wm.removeView(bubble) }
         super.onDestroy()
+    }
+
+    companion object {
+        private val HEADSET_TYPES = setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            26, // TYPE_BLE_HEADSET
+        )
     }
 }

@@ -1,0 +1,194 @@
+package com.island.s26
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+
+/**
+ * Decide qué muestra la isla, igual que en iPhone:
+ *  - Llamada entrante → se expande sola.
+ *  - Aviso (notificación, carga, silencio, auriculares) → aparece unos segundos.
+ *  - Actividades en vivo (llamada, temporizador, navegación, música) → modo compacto;
+ *    si hay dos, la segunda va en la burbuja.
+ *  - Toque = abrir app · Pulsación larga = expandir · Deslizar arriba = cerrar.
+ */
+class IslandController(
+    private val ctx: Context,
+    private val prefs: Prefs,
+    private val island: IslandView,
+    private val bubble: BubbleView,
+    private val host: Host,
+) {
+    interface Host {
+        fun setIslandTouchable(t: Boolean)
+        fun placeBubble(visible: Boolean, offsetFromCenter: Int)
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val env = Env(ctx, prefs, ::open, ::poke)
+    private var current: Content? = null
+    private var bubbleKey: String? = null
+    private var expandedKey: String? = null
+    private var alert: Alert? = null
+    private var alertSeq = 0
+    private var hidden = false
+    private var ticking = false
+
+    private val tick = Runnable { ticking = false; render() }
+    private val endAlert = Runnable { alert = null; render() }
+    private val autoCollapse = Runnable { expandedKey = null; render() }
+
+    init {
+        island.tapAction = ::onTap
+        island.longAction = ::onLong
+        island.swipeUpAction = ::dismiss
+        bubble.tapAction = { secondary()?.let(::openItem) }
+        bubble.longAction = { secondary()?.let { expandedKey = it.key; poke(); render() } }
+        IslandState.onChange = { render() }
+        IslandState.onAlert = { showAlert(it) }
+        render()
+    }
+
+    fun destroy() {
+        IslandState.onChange = null
+        IslandState.onAlert = null
+        main.removeCallbacksAndMessages(null)
+    }
+
+    fun setHidden(h: Boolean) { hidden = h; if (!h) { current = null; bubbleKey = null; render() } }
+
+    fun onPrefsChanged() {
+        current = null; bubbleKey = null
+        render()
+        island.flashOutline()
+    }
+
+    private fun items(): List<Item> {
+        val list = ArrayList<Item>()
+        for (a in IslandState.acts.values) {
+            val on = when (a.kind) {
+                Kind.INCOMING, Kind.CALL -> prefs.on("calls")
+                Kind.TIMER -> prefs.on("timers")
+                Kind.NAV -> prefs.on("nav")
+            }
+            if (on) list.add(Item.Act(a))
+        }
+        IslandState.media?.let { m ->
+            val recent = m.playing || System.currentTimeMillis() - m.pausedAt < 3 * 60_000
+            if (prefs.on("music") && recent) list.add(Item.Media(m))
+        }
+        return list.sortedBy { it.priority }
+    }
+
+    private fun secondary(): Item? = items().getOrNull(1)
+
+    fun render() {
+        if (hidden) return
+        val items = items()
+        if (expandedKey != null && items.none { it.key == expandedKey }) expandedKey = null
+        val incoming = items.firstOrNull { it is Item.Act && it.a.kind == Kind.INCOMING }
+        val al = alert
+        val exp = items.firstOrNull { it.key == expandedKey }
+
+        val key: String
+        val build: () -> Content
+        when {
+            incoming != null -> { key = "e:${incoming.key}"; build = { Contents.expanded(env, incoming) } }
+            al != null -> { key = "a:$alertSeq"; build = { Contents.alert(env, al, "a:$alertSeq") } }
+            exp != null -> { key = "e:${exp.key}"; build = { Contents.expanded(env, exp) } }
+            items.isNotEmpty() -> { key = Contents.compactKey(items[0]); build = { Contents.compact(env, items[0]) } }
+            else -> { key = "idle"; build = { Contents.idle(env) } }
+        }
+
+        val cur = current
+        val c = if (cur == null || cur.key != key) build().also { current = it; island.show(it) } else cur.also { it.bind() }
+
+        val visible = key != "idle" || prefs.on("showIdle")
+        island.setShown(visible)
+        host.setIslandTouchable(visible)
+
+        // Burbuja para la segunda actividad (solo en modo compacto).
+        val sec = if (key.startsWith("c:")) items.getOrNull(1) else null
+        val offset = c.w / 2 + env.dp(6) + env.idleH / 2
+        if (sec?.key != bubbleKey) {
+            bubbleKey = sec?.key
+            bubble.show(sec?.let { Contents.bubble(env, it) })
+        }
+        host.placeBubble(sec != null, offset)
+
+        if (items.isNotEmpty() && !ticking) {
+            ticking = true
+            main.postDelayed(tick, if (key == "e:media") 250L else 500L)
+        }
+    }
+
+    private fun itemFor(key: String) = items().firstOrNull { it.key == key }
+
+    private fun onTap() {
+        val k = current?.key ?: return
+        when {
+            k == "idle" -> Unit
+            k.startsWith("a:") -> { (alert as? Alert.Notif)?.let { open(it.intent, null) }; dismiss() }
+            k.startsWith("e:") -> {
+                val it = itemFor(k.removePrefix("e:")) ?: return
+                openItem(it)
+                if (!(it is Item.Act && it.a.kind == Kind.INCOMING)) { expandedKey = null; render() }
+            }
+            k.startsWith("c:") -> items().firstOrNull()?.let(::openItem)
+        }
+    }
+
+    private fun onLong() {
+        val k = current?.key ?: return
+        when {
+            k == "idle" -> openSettings()
+            k.startsWith("c:") -> { expandedKey = items().firstOrNull()?.key; poke(); render() }
+            else -> dismiss()
+        }
+    }
+
+    private fun dismiss() {
+        main.removeCallbacks(endAlert)
+        alert = null
+        expandedKey = null
+        render()
+    }
+
+    private fun poke() {
+        main.removeCallbacks(autoCollapse)
+        if (expandedKey != null) main.postDelayed(autoCollapse, 8000)
+    }
+
+    private fun showAlert(a: Alert) {
+        val feature = when (a) {
+            is Alert.Notif -> "notifs"
+            is Alert.Charging, is Alert.LowBattery -> "battery"
+            is Alert.Ringer -> "ringer"
+            is Alert.Headphones -> "headphones"
+        }
+        if (!prefs.on(feature)) return
+        expandedKey = null
+        alert = a
+        alertSeq++
+        main.removeCallbacks(endAlert)
+        main.postDelayed(endAlert, if (a is Alert.Notif) prefs.notifSeconds * 1000L else 2600L)
+        render()
+    }
+
+    private fun openItem(i: Item) = when (i) {
+        is Item.Media -> open(i.m.intent, i.m.pkg)
+        is Item.Act -> open(i.a.intent, i.a.pkg)
+    }
+
+    private fun open(pi: PendingIntent?, pkg: String?) {
+        if (sendPending(ctx, pi)) return
+        val launch = pkg?.let { ctx.packageManager.getLaunchIntentForPackage(it) } ?: return
+        runCatching { ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    private fun openSettings() {
+        runCatching { ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+}

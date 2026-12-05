@@ -1,20 +1,25 @@
 # Dynamic Island para Galaxy S26
 
-Píldora negra animada alrededor de la cámara frontal que muestra:
-- **Notificaciones**: se expande con icono, título y texto. Tócala para abrir la app.
-- **Música** (Spotify, YouTube Music…): carátula + ecualizador. Tócala para ver controles ⏮ ⏯ ⏭.
-- **Carga**: rayo verde + % al conectar el cargador.
-- Pulsación larga = cerrar.
+Isla estilo iPhone alrededor de la cámara frontal.
 
-## Compilar e instalar
-1. Abre esta carpeta en **Android Studio** (File → Open).
-2. Activa en el S26: Ajustes → Acerca del teléfono → Información de software → toca 7 veces "Número de compilación" → Opciones de desarrollador → **Depuración USB**.
-3. Conecta el teléfono y pulsa ▶ Run. (O Build → Build APK(s) y pasa el APK al móvil.)
+## Qué muestra
+| Situación | Compacto | Expandido (mantén pulsado) |
+|---|---|---|
+| Música | carátula + ecualizador del color del disco | carátula, título, barra de progreso arrastrable, ⏮ ⏯ ⏭ |
+| Llamada entrante | — | se abre sola: nombre, foto, colgar / contestar |
+| Llamada en curso | 📞 verde + duración | nombre, duración, colgar |
+| Temporizador / cronómetro / grabación de pantalla | ⏱ naranja + tiempo | app, título y tiempo grande |
+| Navegación (Maps) | flecha azul + indicación | detalle |
+| Notificaciones | tarjeta unos segundos (respeta "No molestar") | |
+| Carga / batería baja | "Cargando 85% 🔋" | |
+| Modo silencio / vibración / sonido | campana + texto | |
+| Auriculares conectados | tarjeta "Conectado" | |
 
-## Activarla en el teléfono
-1. Abre la app **Dynamic Island**.
-2. Botón 1 → activa el acceso a notificaciones.
-3. Botón 2 → Accesibilidad → Apps instaladas → Dynamic Island → Activar.
-   - Si sale "Ajuste restringido": Ajustes → Aplicaciones → Dynamic Island → ⋮ → *Permitir ajustes restringidos*, y repite.
-4. Ajusta ancho/alto/posición con los deslizadores hasta que cubra bien la cámara, y pulsa "Probar notificación".
-5. Recomendado: Ajustes → Batería → Límites de uso en segundo plano → que **no** duerma la app.
+Si hay dos actividades a la vez (p. ej. música + temporizador), la segunda aparece en una **burbuja** al lado.
+
+## Gestos
+- **Tocar**: abre la app · **Mantener**: expande · **Deslizar arriba**: cierra
+- **Mantener la isla vacía**: abre los ajustes
+
+## Descarga
+Pestaña **Releases** del repositorio → `DynamicIsland.apk`.

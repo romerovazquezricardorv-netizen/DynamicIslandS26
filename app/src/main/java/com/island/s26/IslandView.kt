@@ -32,7 +32,7 @@ private fun gestures(v: View, tap: () -> Unit, long: () -> Unit, swipeUp: () -> 
         override fun onDown(e: MotionEvent) = true
         override fun onSingleTapUp(e: MotionEvent): Boolean { tap(); return true }
         override fun onLongPress(e: MotionEvent) {
-            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            tick(v.context)
             long()
         }
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
@@ -40,6 +40,16 @@ private fun gestures(v: View, tap: () -> Unit, long: () -> Unit, swipeUp: () -> 
             return false
         }
     })
+
+/** Vibración breve y seca (solo al mantener pulsada la isla). */
+private fun tick(ctx: Context) {
+    runCatching {
+        val vib = if (android.os.Build.VERSION.SDK_INT >= 31)
+            (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager).defaultVibrator
+        else @Suppress("DEPRECATION") (ctx.getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator)
+        vib.vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_CLICK))
+    }
+}
 
 /** Curva suave tipo iOS para fundidos. */
 private val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
@@ -299,10 +309,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         vt?.recycle(); vt = null
         val go = abs(dx) > context.dp(36) || abs(vx) > 900f
         val dir = if ((if (abs(dx) > context.dp(10)) dx else vx) < 0) 1 else -1
-        if (go && swipeHAction(dir)) {
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            return
-        }
+        if (go && swipeHAction(dir)) return
         contentView?.animate()?.translationX(0f)?.alpha(1f)?.scaleX(1f)?.scaleY(1f)?.setStartDelay(0)?.setDuration(380)?.setInterpolator(EASE)?.start()
     }
 

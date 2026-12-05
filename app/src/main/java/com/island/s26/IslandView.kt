@@ -57,7 +57,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
     var longAction: () -> Unit = {}
     var swipeUpAction: () -> Unit = {}
     var outsideAction: () -> Unit = {}
-    var onWindowSize: (Int, Int) -> Unit = { _, _ -> }
+    var onTargetRect: (RectF) -> Unit = {}
 
     private val maxRadius = ctx.dp(40).toFloat()
     private var w0 = 0f; private var h0 = 0f
@@ -89,7 +89,6 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
                 o.setRoundRect(rect.left.roundToInt(), 0, rect.right.roundToInt(), rect.bottom.roundToInt(), radius())
             }
         }
-        spring.onEnd = { settled() }
         spring.precision = 0.001f
     }
 
@@ -105,14 +104,11 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
 
     private fun refresh() { invalidateOutline(); invalidate() }
 
-    /** Pide a la ventana espacio para la animación (una sola vez, no en cada fotograma). */
-    private fun roomFor(w: Float, h: Float) {
-        val slack = context.dp(8)
-        onWindowSize((w * 1.12f).toInt() + slack, (h * 1.3f).toInt() + slack)
-    }
-
-    private fun settled() {
-        if (!spring.running && !pendingStart && bumpAnim == null) onWindowSize(w1.roundToInt(), h1.roundToInt())
+    /** Rectángulo final de la píldora (para la ventana de toques), en coordenadas de esta vista. */
+    private fun targetRect(): RectF {
+        val sw = if (width > 0) width else resources.displayMetrics.widthPixels
+        val l = (sw - w1) / 2f
+        return RectF(l, 0f, l + w1, h1)
     }
 
     fun show(c: Content) {
@@ -120,38 +116,21 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
         initialized = true
         w0 = curW; h0 = curH
         w1 = c.w.toFloat(); h1 = c.h.toFloat()
-        // Movimiento suave y sin rebote (amortiguación crítica), algo lento como en iOS.
-        val growing = w1 * h1 > w0 * h0
         // Ritmo medido en el vídeo del iPhone: ~0,35 s, curva suave, sin rebote visible.
+        val growing = w1 * h1 > w0 * h0
         spring.stiffness = if (growing) 210f else 240f
         spring.damping = if (growing) 0.88f else 0.96f
+        onTargetRect(targetRect())
         if (first) {
-            onWindowSize(c.w, c.h)
             spring.snap(1f)
             swap(c, true)
             return
         }
+        // La ventana es fija y nunca se mueve: solo cambia el dibujo, así Android no mete
+        // sus propias animaciones de ventana (eso era el "rebote" lateral).
         spring.snap(0f)
-        // Primero se agranda la ventana; la animación empieza cuando ya tiene sitio,
-        // así la isla no se recorta ni salta.
-        val needW = maxOf(w0, w1); val needH = maxOf(h0, h1)
-        if (width >= needW * 1.1f && height >= needH * 1.25f) startMove()
-        else { pendingStart = true; roomFor(needW, needH); postDelayed(startFallback, 120) }
-        swap(c, false)
-    }
-
-    private var pendingStart = false
-    private val startFallback = Runnable { startMove() }
-
-    private fun startMove() {
-        removeCallbacks(startFallback)
-        pendingStart = false
         spring.animateTo(1f)
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        super.onSizeChanged(w, h, ow, oh)
-        if (pendingStart && w >= maxOf(w0, w1) && h >= maxOf(h0, h1)) post { if (pendingStart) startMove() }
+        swap(c, false)
     }
 
     private fun swap(c: Content, instant: Boolean) {
@@ -193,7 +172,6 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
      */
     fun pulse(amount: Float) {
         if (!initialized) return
-        roomFor(curW, curH)
         bumpAnim?.cancel()
         bumpAnim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 900
@@ -208,7 +186,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: Animator) {
                     if (bumpAnim !== a) return
-                    bumpAnim = null; bump = 0f; refresh(); settled()
+                    bumpAnim = null; bump = 0f; refresh()
                 }
             })
             start()

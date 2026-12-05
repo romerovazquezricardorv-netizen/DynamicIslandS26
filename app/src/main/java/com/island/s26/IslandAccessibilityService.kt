@@ -28,11 +28,8 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
     private lateinit var wm: WindowManager
     private lateinit var prefs: Prefs
-    private lateinit var islandBox: IslandView
     private lateinit var island: IslandView
     private lateinit var bubble: BubbleView
-    private lateinit var lpI: WLP
-    private lateinit var lpB: WLP
     private var controller: IslandController? = null
     private val main = Handler(Looper.getMainLooper())
     private var bubbleShown = false
@@ -83,24 +80,57 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         }
     }
 
+    // Ventana de DIBUJO: fija (ancho de pantalla), nunca se mueve ni cambia de tamaño y no recibe toques.
+    private lateinit var stage: android.widget.FrameLayout
+    private lateinit var lpStage: WLP
+    // Ventanas de TOQUE: invisibles, del tamaño de la isla / la burbuja. Si Android anima su
+    // movimiento no se nota, porque no se ven.
+    private lateinit var islandPad: View
+    private lateinit var bubblePad: View
+    private lateinit var lpPad: WLP
+    private lateinit var lpBubblePad: WLP
+    private var islandRect = android.graphics.RectF()
+    private var islandTouchable = true
+    private var stageTop = 0
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onServiceConnected() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = Prefs(this)
 
         island = IslandView(this)
-        islandBox = island
-        lpI = overlayParams().apply { flags = flags or WLP.FLAG_WATCH_OUTSIDE_TOUCH }
-        island.onWindowSize = { w, h ->
-            // Misma paridad que la pantalla para que la píldora quede centrada al píxel.
-            val sw = resources.displayMetrics.widthPixels
-            lpI.width = w + (sw - w).mod(2); lpI.height = h
-            update(islandBox, lpI)
-        }
-        wm.addView(islandBox, lpI)
-
         bubble = BubbleView(this)
-        lpB = overlayParams().apply { flags = flags or WLP.FLAG_NOT_TOUCHABLE }
-        wm.addView(bubble, lpB)
+        stage = android.widget.FrameLayout(this).apply {
+            clipChildren = false
+            addView(island, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(bubble, android.widget.FrameLayout.LayoutParams(dp(prefs.height), dp(prefs.height), Gravity.TOP or Gravity.START))
+        }
+        lpStage = overlayParams(touchable = false).apply {
+            width = WLP.MATCH_PARENT
+            height = dp(260)
+        }
+        wm.addView(stage, lpStage)
+
+        // Toques de la isla → se reenvían a la vista dibujada, en sus coordenadas.
+        islandPad = View(this).apply {
+            setOnTouchListener { _, ev ->
+                val e = android.view.MotionEvent.obtain(ev)
+                e.offsetLocation(islandRect.left, islandRect.top)
+                island.dispatchTouchEvent(e)
+                e.recycle()
+                true
+            }
+        }
+        lpPad = overlayParams(touchable = true).apply { flags = flags or WLP.FLAG_WATCH_OUTSIDE_TOUCH }
+        wm.addView(islandPad, lpPad)
+
+        bubblePad = View(this).apply {
+            setOnTouchListener { _, ev -> bubble.dispatchTouchEvent(ev); true }
+        }
+        lpBubblePad = overlayParams(touchable = false)
+        wm.addView(bubblePad, lpBubblePad)
+
+        island.onTargetRect = { r -> islandRect = r; placeIslandPad() }
 
         position()
         controller = IslandController(this, prefs, island, bubble, this)
@@ -118,21 +148,28 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         applyOrientation()
     }
 
-    private fun overlayParams() = WLP(
+    private fun overlayParams(touchable: Boolean) = WLP(
         1, 1,
         WLP.TYPE_ACCESSIBILITY_OVERLAY,
-        WLP.FLAG_NOT_FOCUSABLE or WLP.FLAG_LAYOUT_IN_SCREEN or WLP.FLAG_LAYOUT_NO_LIMITS,
+        WLP.FLAG_NOT_FOCUSABLE or WLP.FLAG_LAYOUT_IN_SCREEN or WLP.FLAG_LAYOUT_NO_LIMITS or
+            (if (touchable) 0 else WLP.FLAG_NOT_TOUCHABLE),
         PixelFormat.TRANSLUCENT,
     ).apply {
-        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        gravity = Gravity.TOP or Gravity.START
         layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WLP.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                                     else WLP.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         if (Build.VERSION.SDK_INT >= 30) setFitInsetsTypes(0)
+        // Sin animaciones de ventana del sistema.
+        windowAnimations = 0
+        runCatching {
+            val f = WLP::class.java.getField("privateFlags")
+            f.setInt(this, f.getInt(this) or 0x40) // PRIVATE_FLAG_NO_MOVE_ANIMATION
+        }
     }
 
     private fun dp(v: Number) = (this as Context).dp(v)
 
-    /** Centra la isla sobre la cámara y aplica los ajustes de posición. */
+    /** Coloca la isla sobre la cámara (solo se mueve el dibujo, no la ventana). */
     private fun position() {
         val h = dp(prefs.height)
         var centerY = dp(18).toFloat()
@@ -145,31 +182,52 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
                 dx = (hole.exactCenterX() - m.bounds.width() / 2f).toInt()
             }
         }
-        lpI.y = (centerY - h / 2f + dp(prefs.offsetY)).toInt().coerceAtLeast(0)
-        lpI.x = dx + dp(prefs.offsetX)
-        lpB.width = h; lpB.height = h
-        lpB.y = lpI.y
-        lpB.x = lpI.x + bubbleOffset
-        update(islandBox, lpI)
-        update(bubble, lpB)
+        stageTop = (centerY - h / 2f + dp(prefs.offsetY)).toInt().coerceAtLeast(0)
+        island.translationX = (dx + dp(prefs.offsetX)).toFloat()
+        if (lpStage.y != stageTop) { lpStage.y = stageTop; update(stage, lpStage) }
+        val blp = bubble.layoutParams as android.widget.FrameLayout.LayoutParams
+        if (blp.width != h) { blp.width = h; blp.height = h; bubble.layoutParams = blp }
+        placeIslandPad()
+        placeBubble(bubbleShown, bubbleOffset, force = true)
+    }
+
+    private fun placeIslandPad() {
+        lpPad.x = (islandRect.left + island.translationX).toInt()
+        lpPad.y = stageTop + islandRect.top.toInt()
+        lpPad.width = islandRect.width().toInt().coerceAtLeast(1)
+        lpPad.height = islandRect.height().toInt().coerceAtLeast(1)
+        setPadTouchable(islandPad, lpPad, islandTouchable && !hiddenByLandscape)
+        update(islandPad, lpPad)
     }
 
     private fun update(v: View, lp: WLP) { runCatching { wm.updateViewLayout(v, lp) } }
 
-    private fun setTouchable(v: View, lp: WLP, t: Boolean) {
-        val f = if (t) lp.flags and WLP.FLAG_NOT_TOUCHABLE.inv() else lp.flags or WLP.FLAG_NOT_TOUCHABLE
-        if (f != lp.flags) { lp.flags = f; update(v, lp) }
+    private fun setPadTouchable(v: View, lp: WLP, t: Boolean) {
+        lp.flags = if (t) lp.flags and WLP.FLAG_NOT_TOUCHABLE.inv() else lp.flags or WLP.FLAG_NOT_TOUCHABLE
     }
 
-    override fun setIslandTouchable(t: Boolean) = setTouchable(islandBox, lpI, t && !hiddenByLandscape)
+    override fun setIslandTouchable(t: Boolean) {
+        if (t == islandTouchable) return
+        islandTouchable = t
+        placeIslandPad()
+    }
 
-    override fun placeBubble(visible: Boolean, offsetFromCenter: Int) {
-        if (visible == bubbleShown && offsetFromCenter == bubbleOffset) return
+    override fun placeBubble(visible: Boolean, offsetFromCenter: Int) = placeBubble(visible, offsetFromCenter, false)
+
+    private fun placeBubble(visible: Boolean, offsetFromCenter: Int, force: Boolean) {
+        if (!force && visible == bubbleShown && offsetFromCenter == bubbleOffset) return
+        val moved = bubbleShown && visible && offsetFromCenter != bubbleOffset
         bubbleShown = visible
         bubbleOffset = offsetFromCenter
-        lpB.x = lpI.x + offsetFromCenter
-        update(bubble, lpB)
-        setTouchable(bubble, lpB, visible && !hiddenByLandscape)
+        val size = dp(prefs.height)
+        val x = resources.displayMetrics.widthPixels / 2f + island.translationX + offsetFromCenter - size / 2f
+        // La burbuja se desliza suavemente a su sitio cuando la isla cambia de ancho.
+        if (moved) bubble.animate().translationX(x).setDuration(380).setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start()
+        else bubble.translationX = x
+        lpBubblePad.x = x.toInt(); lpBubblePad.y = stageTop
+        lpBubblePad.width = size; lpBubblePad.height = size
+        setPadTouchable(bubblePad, lpBubblePad, visible && !hiddenByLandscape)
+        update(bubblePad, lpBubblePad)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -181,10 +239,9 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         val hide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && prefs.on("hideLandscape")
         if (hide == hiddenByLandscape) return
         hiddenByLandscape = hide
-        val vis = if (hide) View.GONE else View.VISIBLE
-        islandBox.visibility = vis
-        bubble.visibility = vis
-        if (hide) { setTouchable(islandBox, lpI, false); setTouchable(bubble, lpB, false) }
+        stage.visibility = if (hide) View.GONE else View.VISIBLE
+        placeIslandPad()
+        placeBubble(bubbleShown, bubbleOffset, force = true)
         controller?.setHidden(hide)
     }
 
@@ -216,8 +273,9 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         runCatching { prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener) }
         runCatching { unregisterReceiver(receiver) }
         runCatching { (getSystemService(AUDIO_SERVICE) as AudioManager).unregisterAudioDeviceCallback(audioCb) }
-        runCatching { wm.removeView(islandBox) }
-        runCatching { wm.removeView(bubble) }
+        runCatching { wm.removeView(stage) }
+        runCatching { wm.removeView(islandPad) }
+        runCatching { wm.removeView(bubblePad) }
         super.onDestroy()
     }
 

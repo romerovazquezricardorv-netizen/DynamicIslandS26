@@ -103,7 +103,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         island = IslandView(this)
         bubble = BubbleView(this)
         goo = GooView(this, island, bubble)
-        ghost = GhostView(this).apply { visibility = View.GONE }
+        ghost = GhostView(this, island).apply { visibility = View.GONE }
         stage = android.widget.FrameLayout(this).apply {
             clipChildren = false
             addView(island, android.widget.FrameLayout.LayoutParams(-1, -1))
@@ -227,12 +227,11 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
     override fun ghost(icon: android.graphics.drawable.Drawable?, absorb: Boolean) {
         if (hiddenByLandscape) return
         val sw = resources.displayMetrics.widthPixels.toFloat()
-        val bw = sw * 0.84f
-        val bh = minOf(dp(540).toFloat(), sw * 1.15f)
-        val big = android.graphics.RectF((sw - bw) / 2f + island.translationX * 0.3f, dp(6).toFloat(), (sw + bw) / 2f + island.translationX * 0.3f, dp(6) + bh)
-        // Al absorber va a la píldora final (la compacta); al salir parte de la actual.
-        val small = if (absorb) island.targetPillRect() else island.pillRect()
-        ghost.run(icon, if (absorb) big else small, if (absorb) small else big, absorb)
+        val bw = sw * 0.62f
+        val bh = minOf(dp(420).toFloat(), sw * 0.8f)
+        val cx = sw / 2f + island.translationX
+        val big = android.graphics.RectF(cx - bw / 2f, dp(90).toFloat(), cx + bw / 2f, dp(90) + bh)
+        ghost.run(icon, big, absorb)
     }
 
     private fun placeBubble(visible: Boolean, offsetFromCenter: Int, force: Boolean) {

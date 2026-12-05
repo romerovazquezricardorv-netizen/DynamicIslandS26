@@ -50,7 +50,9 @@ class IslandController(
         island.longAction = ::onLong
         island.swipeUpAction = ::dismiss
         island.swipeHAction = ::swipe
-        island.outsideAction = { if (expandedKey != null || alert is Alert.Notif) dismiss() }
+        // Tocar fuera solo cierra la isla expandida; las notificaciones se quedan aunque uses el teléfono
+        // (se van solas al acabar su tiempo o deslizándolas hacia arriba).
+        island.outsideAction = { if (expandedKey != null) { expandedKey = null; render() } }
         bubble.tapAction = { secondary()?.let(::openItem) }
         bubble.longAction = { secondary()?.let { expandedKey = it.key; poke(); render() } }
         IslandState.onChange = { render() }

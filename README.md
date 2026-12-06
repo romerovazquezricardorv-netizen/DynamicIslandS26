@@ -29,6 +29,7 @@ Si hay dos actividades a la vez (p. ej. música + temporizador), la segunda se s
 ## Extras
 - Responder mensajes desde la isla (WhatsApp, Instagram, Telegram… si ofrecen "Responder")
 - Botones de silenciar micrófono y altavoz en llamadas
+- Linterna en la isla con haz de luz: desliza arriba/abajo para el brillo (como iPhone y Samsung)
 - Anillo de progreso solo para descargas, instalaciones y envíos de archivos, y "Listo ✓" al terminar
 - Los mensajes salen flotando de la isla y vuelven a ella
 - Animación de carga estilo iPhone y próxima alarma al cargar de noche

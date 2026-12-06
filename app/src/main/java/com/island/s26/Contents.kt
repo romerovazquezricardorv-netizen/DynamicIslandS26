@@ -181,6 +181,7 @@ object Contents {
         is Item.Act -> when (i.a.kind) {
             Kind.INCOMING -> expIncoming(e, i.key)
             Kind.CALL -> expCall(e, i.key)
+            Kind.TORCH -> expTorch(e)
             else -> expActivity(e, i.key)
         }
     }
@@ -453,6 +454,21 @@ object Contents {
         }
         bind()
         return Content("e:$key", r, e.expW, e.dp(84), bind)
+    }
+
+    /** Linterna expandida: haz de luz y brillo deslizando arriba/abajo. */
+    private fun expTorch(e: Env): Content {
+        val v = TorchView(e.ctx).apply {
+            steps = if (Torch.maxLevel > 1) Torch.maxLevel.coerceAtMost(12) else 10
+            setLevel(Torch.fraction())
+            on = Torch.on
+            onLevel = { f -> Torch.setFraction(e.ctx, f) }
+            onToggle = { if (Torch.on) Torch.setFraction(e.ctx, 0f) else Torch.setFraction(e.ctx, target.coerceAtLeast(0.3f)) }
+            onTouch = { e.poke() }
+        }
+        Torch.onLevelChanged = { if (!v.isPressed) v.setLevel(Torch.fraction()) }
+        val bind = { if (v.on != Torch.on) v.on = Torch.on }
+        return Content("e:torch", v, e.dp(176), e.dp(196), bind)
     }
 
     private fun expActivity(e: Env, key: String): Content {

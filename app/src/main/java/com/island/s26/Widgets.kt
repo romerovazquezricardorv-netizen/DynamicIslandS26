@@ -233,3 +233,131 @@ class RingView(ctx: Context) : View(ctx) {
 }
 
 
+
+/**
+ * Control de la linterna dentro de la isla (como el de iPhone y el brillo de Samsung):
+ * linterna abajo, haz de luz que se abre y brilla más según la intensidad, y un arco de
+ * puntos con el nivel. Arrastra arriba/abajo para subir o bajar el brillo; toca para apagar.
+ */
+class TorchView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val d = resources.displayMetrics.density
+    /** Nivel pedido (0..1) y el que se dibuja, que lo sigue con suavidad. */
+    var target = 1f
+        private set
+    private var shown = 0f
+    var on = true
+        set(v) { field = v; kick() }
+    var steps = 10
+    var onLevel: (Float) -> Unit = {}
+    var onToggle: () -> Unit = {}
+    var onTouch: () -> Unit = {}
+    private var downY = 0f
+    private var downLevel = 0f
+    private var moved = false
+    private var lastStep = -1
+
+    fun setLevel(f: Float) { target = f.coerceIn(0f, 1f); kick() }
+
+    private var anim: android.animation.ValueAnimator? = null
+    private fun kick() {
+        val to = if (on) target else 0f
+        anim?.cancel()
+        anim = android.animation.ValueAnimator.ofFloat(shown, to).apply {
+            duration = 320; interpolator = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.3f, 1f)
+            addUpdateListener { shown = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); shown = 0f; kick() }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val cx = w / 2f
+        val headY = h * 0.60f            // boca de la linterna
+        val f = shown
+        // Haz de luz: un cono que se abre y se ilumina con el nivel.
+        if (f > 0.01f) {
+            val reach = h * (0.30f + 0.28f * f)
+            val spread = w * (0.16f + 0.30f * f)
+            val path = android.graphics.Path().apply {
+                moveTo(cx - w * 0.07f, headY)
+                lineTo(cx - spread, headY - reach)
+                quadTo(cx, headY - reach - h * 0.10f, cx + spread, headY - reach)
+                lineTo(cx + w * 0.07f, headY)
+                close()
+            }
+            p.style = Paint.Style.FILL
+            p.shader = android.graphics.RadialGradient(cx, headY, reach * 1.05f,
+                intArrayOf(Color.argb((235 * f).toInt().coerceAtLeast(40), 255, 255, 255), Color.argb((150 * f).toInt(), 0xC9, 0xB6, 0xFF), 0x00B9A6FF),
+                floatArrayOf(0f, 0.45f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawPath(path, p)
+            // Resplandor en la boca de la linterna.
+            p.shader = android.graphics.RadialGradient(cx, headY, w * 0.32f,
+                intArrayOf(Color.argb((200 * f).toInt(), 255, 255, 255), 0x00FFFFFF), null, android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(cx, headY, w * 0.32f, p)
+            p.shader = null
+        }
+        // Arco de puntos: el nivel de brillo.
+        val n = steps.coerceIn(2, 14)
+        val arcR = w * 0.40f
+        val arcCy = headY + arcR * 0.10f - h * 0.02f
+        val lit = (target * n + 0.001f).toInt()
+        for (i in 0 until n) {
+            val a = Math.toRadians((205.0 + 130.0 * i / (n - 1)))
+            val x = cx + arcR * kotlin.math.cos(a).toFloat()
+            val y = arcCy - h * 0.20f + arcR * 0.55f * kotlin.math.sin(a).toFloat()
+            val isLit = on && i < lit
+            p.color = if (isLit) Color.WHITE else 0x40FFFFFF
+            c.drawCircle(x, y, if (isLit) 2.2f * d else 1.6f * d, p)
+        }
+        // Linterna: cabeza y mango.
+        val bodyW = w * 0.13f
+        p.color = if (on) Color.WHITE else 0xFF8E8E93.toInt()
+        val head = android.graphics.Path().apply {
+            moveTo(cx - bodyW * 0.95f, headY)
+            lineTo(cx + bodyW * 0.95f, headY)
+            lineTo(cx + bodyW * 0.55f, headY + h * 0.09f)
+            lineTo(cx - bodyW * 0.55f, headY + h * 0.09f)
+            close()
+        }
+        c.drawPath(head, p)
+        c.drawRoundRect(cx - bodyW * 0.55f, headY + h * 0.10f, cx + bodyW * 0.55f, headY + h * 0.33f, bodyW * 0.25f, bodyW * 0.25f, p)
+        // Botón del mango.
+        p.color = if (on) Col.PURPLE else 0xFF3A3A3C.toInt()
+        c.drawCircle(cx, headY + h * 0.17f, bodyW * 0.18f, p)
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                downY = e.y; downLevel = if (on) target else 0f; moved = false
+                lastStep = (target * steps).toInt()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dy = downY - e.y
+                if (!moved && kotlin.math.abs(dy) > 6 * d) moved = true
+                if (moved) {
+                    val f = (downLevel + dy / (height * 0.75f)).coerceIn(0f, 1f)
+                    val step = Math.round(f * steps)
+                    target = f
+                    if (!on && f > 0.02f) on = true
+                    if (step != lastStep) {
+                        lastStep = step
+                        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        onLevel(f)
+                    }
+                    kick(); onTouch()
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!moved) onToggle() else onLevel(target)
+                onTouch()
+            }
+        }
+        return true
+    }
+}

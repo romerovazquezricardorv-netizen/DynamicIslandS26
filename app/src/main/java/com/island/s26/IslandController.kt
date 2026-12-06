@@ -192,6 +192,7 @@ class IslandController(
         if (expandedKey != null && items.none { it.key == expandedKey }) expandedKey = null
         val incoming = items.firstOrNull { it is Item.Act && it.a.kind == Kind.INCOMING }
         val al = alert
+        if (openTorch && items.any { it.key == "torch" }) { openTorch = false; expandedKey = "torch"; poke() }
         val exp = items.firstOrNull { it.key == expandedKey }
 
         val key: String
@@ -315,7 +316,7 @@ class IslandController(
     private fun openItem(i: Item) {
         when (i) {
             is Item.Media -> open(i.m.intent, i.m.pkg)
-            is Item.Act -> if (i.a.kind == Kind.TORCH) toggleTorch() else open(i.a.intent, i.a.pkg)
+            is Item.Act -> if (i.a.kind == Kind.TORCH) { expandedKey = "torch"; poke(); render() } else open(i.a.intent, i.a.pkg)
         }
     }
 
@@ -382,9 +383,12 @@ class IslandController(
         if (!ok) runCatching { am.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL }
     }
 
+    /** Al encender la linterna con doble toque se abre su control (brillo deslizando). */
+    private var openTorch = false
+
     private fun toggleTorch() {
         val on = Torch.toggle(ctx) ?: return
-        if (!on) showAlert(Alert.Torch(false))
+        if (!on) showAlert(Alert.Torch(false)) else if (!quick) openTorch = true
     }
 
     private fun toggleDnd() {

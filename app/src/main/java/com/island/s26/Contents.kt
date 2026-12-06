@@ -30,6 +30,15 @@ class Env(
     val actH get() = dp(prefs.actHeight)
     /** Alto de referencia: la isla se centra verticalmente en él (sobre la cámara). */
     val baseH get() = maxOf(idleH, actH)
+    /** Si la burbuja de la segunda actividad está visible (la isla debe dejarle sitio). */
+    var bubble = false
+    /** Ancho máximo en modo actividad para no tapar la hora, el wifi ni la batería. */
+    fun maxCompactW(): Int {
+        val sw = ctx.resources.displayMetrics.widthPixels
+        var half = sw / 2 - dp(prefs.int(Prefs.EDGE))
+        if (bubble) half -= actH + dp(9)
+        return half * 2
+    }
     val expW get() = ctx.resources.displayMetrics.widthPixels - dp(18)
 }
 
@@ -82,7 +91,9 @@ object Contents {
         f.addView(lead, FrameLayout.LayoutParams(lw, lh, Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = m.pad })
         f.addView(trail, FrameLayout.LayoutParams(tw, th, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = m.pad + e.dp(3) })
         bind()
-        return Content(key, f, e.actW + side * 2, m.h, bind)
+        val minW = lw + tw + m.pad * 2 + e.dp(40)
+        val w = minOf(e.actW + side * 2, e.maxCompactW()).coerceAtLeast(minOf(minW, e.actW + side * 2))
+        return Content(key, f, w, m.h, bind)
     }
 
     private fun sideText(e: Env, color: Int, sample: String, end: Boolean): Pair<TextView, Int> {
@@ -116,13 +127,13 @@ object Contents {
 
     private fun artView(ctx: Context, r: Float) = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; roundCorners(r) }
 
-    fun compact(e: Env, i: Item): Content {
+    fun compact(e: Env, i: Item, key: String = compactKey(i)): Content {
         val m = M(e)
         return when (i) {
             is Item.Media -> {
                 val art = artView(e.ctx, m.lead * 0.3f)
                 val wave = WaveView(e.ctx)
-                frame(e, compactKey(i), art, m.lead, m.lead, wave, (m.lead * 1.05f).toInt(), (m.lead * 0.72f).toInt()) {
+                frame(e, key, art, m.lead, m.lead, wave, (m.lead * 1.05f).toInt(), (m.lead * 0.72f).toInt()) {
                     IslandState.media?.let { md -> setArt(art, md); wave.color = e.prefs.accent(md.color); wave.playing = md.playing }
                 }
             }
@@ -135,7 +146,7 @@ object Contents {
                 val sample = if (!i.a.chrono) now else if (now.length > 5) "0:00:00" else "00:00"
                 val (txt, measured) = sideText(e, tint, sample, end = true)
                 val tw = if (now.isEmpty()) m.lead else measured
-                frame(e, compactKey(i), icon, m.lead, m.lead, txt, tw, m.h) {
+                frame(e, key, icon, m.lead, m.lead, txt, tw, m.h) {
                     IslandState.acts[i.key]?.let { txt.text = chronoText(it) }
                 }
             }

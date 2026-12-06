@@ -87,8 +87,10 @@ class MainActivity : Activity() {
             slider(this, "Horizontal", Prefs.X, -100, 100)
             divider(this)
             slider(this, "Vertical", Prefs.Y, -40, 100)
+            divider(this)
+            slider(this, "Espacio libre a los lados", Prefs.EDGE, 20, 160)
         }
-        footer(root, "Mientras ajustas, la isla se ve con borde blanco para alinearla con la cámara.")
+        footer(root, "Mientras ajustas, la isla se ve con borde blanco para alinearla con la cámara. \"Espacio libre a los lados\" evita que la isla con actividad (y su burbuja) tape la hora, el wifi o la batería: súbelo si aún los tapa.")
 
         section(root, "Funciones")
         card(root).apply {

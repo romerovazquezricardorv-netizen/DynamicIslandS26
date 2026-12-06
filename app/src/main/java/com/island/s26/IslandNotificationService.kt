@@ -179,6 +179,8 @@ class IslandNotificationService : NotificationListenerService() {
                 if (callType == 1 || callType == 3 || answerExtra != null || (callType == 0 && !chrono && answer != null)) Kind.INCOMING
                 else Kind.CALL
             !sbn.isOngoing -> return null
+            // La cámara y la galería dejan notificaciones con contador al guardar fotos/vídeos: no son actividades.
+            isCameraLike(sbn.packageName) -> return null
             // Grabación de pantalla: punto rojo + tiempo (lo contamos nosotros si no trae cronómetro).
             isRecorder(sbn) -> Kind.REC
             cat == Notification.CATEGORY_NAVIGATION -> Kind.NAV
@@ -262,6 +264,11 @@ class IslandNotificationService : NotificationListenerService() {
             answer = answer, decline = decline, hangup = hangup,
             short = shortTxt, progress = progress,
         )
+    }
+
+    private fun isCameraLike(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        return "camera" in p || "gallery" in p || p == "com.samsung.android.app.sharelive" || "quickshare" in p
     }
 
     private fun isLive(sbn: StatusBarNotification): Boolean {

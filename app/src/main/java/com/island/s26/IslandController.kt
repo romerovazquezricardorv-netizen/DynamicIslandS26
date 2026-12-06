@@ -190,9 +190,13 @@ class IslandController(
         val build: () -> Content
         when {
             incoming != null -> { key = "e:${incoming.key}"; build = { Contents.expanded(env, incoming) } }
-            al != null -> { key = "a:$alertSeq"; build = { Contents.alert(env, al, "a:$alertSeq") } }
+            al != null -> { env.bubble = false; key = "a:$alertSeq"; build = { Contents.alert(env, al, "a:$alertSeq") } }
             exp != null -> { key = "e:${exp.key}"; build = { Contents.expanded(env, exp) } }
-            items.isNotEmpty() -> { key = Contents.compactKey(items[0]); build = { Contents.compact(env, items[0]) } }
+            items.isNotEmpty() -> {
+                env.bubble = items.size > 1
+                key = Contents.compactKey(items[0]) + if (env.bubble) ":b" else ""
+                build = { Contents.compact(env, items[0], key) }
+            }
             else -> { key = "idle"; build = { Contents.idle(env) } }
         }
 

@@ -111,6 +111,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
             }
         }
         spring.precision = 0.001f
+        setWillNotDraw(false)
     }
 
     /** Borde derecho de la píldora y su alto, en coordenadas de la ventana (para el efecto gota). */
@@ -119,12 +120,54 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
 
     private fun drawW() = curW * (1f + 0.10f * bump)
     private fun drawH() = curH * (1f + 0.24f * bump)
-    private fun radius() = minOf(drawH() / 2f, maxRadius)
+    private fun radius() = if (notch) minOf(drawH() * 0.42f, maxRadius) else minOf(drawH() / 2f, maxRadius)
+
+    /**
+     * Isla vieja (muesca del iPhone 14): pegada al borde de arriba, esquinas de abajo
+     * redondeadas y las "orejitas" curvas que la unen a la pantalla.
+     */
+    var notch = false
+        set(v) {
+            if (field == v) return
+            field = v
+            clipToOutline = !v
+            if (v) background = null else setBackgroundColor(Color.BLACK)
+            contentView?.let { relayout(it) }
+            refresh()
+        }
+    private val notchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val notchPath = android.graphics.Path()
+    private val bodyPath = android.graphics.Path()
+
+    private fun buildNotch() {
+        computeRect()
+        val l = rect.left; val r = rect.right; val b = rect.bottom
+        val rb = radius().coerceAtMost(rect.width() / 2f)
+        val ear = minOf(context.dp(7).toFloat(), rect.height() / 2f)
+        bodyPath.reset()
+        bodyPath.moveTo(l, -1f)
+        bodyPath.lineTo(r, -1f)
+        bodyPath.lineTo(r, b - rb)
+        bodyPath.arcTo(r - 2 * rb, b - 2 * rb, r, b, 0f, 90f, false)
+        bodyPath.lineTo(l + rb, b)
+        bodyPath.arcTo(l, b - 2 * rb, l + 2 * rb, b, 90f, 90f, false)
+        bodyPath.close()
+        notchPath.reset()
+        notchPath.moveTo(l - ear, 0f)
+        notchPath.quadTo(l, 0f, l, ear)
+        notchPath.lineTo(l, b - rb)
+        notchPath.arcTo(l, b - 2 * rb, l + 2 * rb, b, 180f, -90f, false)
+        notchPath.lineTo(r - rb, b)
+        notchPath.arcTo(r - 2 * rb, b - 2 * rb, r, b, 90f, -90f, false)
+        notchPath.lineTo(r, ear)
+        notchPath.quadTo(r, 0f, r + ear, 0f)
+        notchPath.close()
+    }
 
     /** Alto de referencia: las píldoras más bajas que esto se centran verticalmente (sobre la cámara). */
     var baseH = 0f
         set(v) { if (field != v) { field = v; refresh(); contentView?.let { relayout(it) } } }
-    private fun topFor(h: Float) = ((baseH - h) / 2f).coerceAtLeast(0f)
+    private fun topFor(h: Float) = if (notch) 0f else ((baseH - h) / 2f).coerceAtLeast(0f)
 
     private fun relayout(v: View) {
         val lp = v.layoutParams as? LayoutParams ?: return
@@ -288,7 +331,14 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        super.dispatchDraw(canvas)
+        if (notch) {
+            buildNotch()
+            if (rect.width() > 1f && alpha > 0f) canvas.drawPath(notchPath, notchPaint)
+            canvas.save()
+            canvas.clipPath(bodyPath)
+            super.dispatchDraw(canvas)
+            canvas.restore()
+        } else super.dispatchDraw(canvas)
         if (pages > 1 && curH > context.dp(70)) {
             computeRect()
             val r = context.dp(2.5f).toFloat()
@@ -305,7 +355,8 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
             computeRect()
             val i = stroke.strokeWidth / 2
             val r = radius() - i
-            canvas.drawRoundRect(rect.left + i, rect.top + i, rect.right - i, rect.bottom - i, r, r, stroke)
+            if (notch) { buildNotch(); canvas.drawPath(notchPath, stroke) }
+            else canvas.drawRoundRect(rect.left + i, rect.top + i, rect.right - i, rect.bottom - i, r, r, stroke)
         }
     }
 

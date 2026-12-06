@@ -19,6 +19,7 @@ Isla estilo iPhone alrededor de la cámara frontal.
 Si hay dos actividades a la vez (p. ej. música + temporizador), la segunda se separa como una **gota** en una burbuja al lado.
 
 ## Personalización
+- Forma: **Isla nueva** (píldora) o **Isla vieja** (muesca pegada arriba estilo iPhone 14, ideal para la gota de los Galaxy A)
 - Reproductor estilo Samsung One UI (carátula de fondo, barra ondulada y salida de audio) o estilo iPhone
 - Color de la música (automático según la carátula o fijo)
 - Elegir qué apps muestran sus notificaciones en la isla

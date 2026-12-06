@@ -73,6 +73,12 @@ class MainActivity : Activity() {
             a11yRow = navRow(this, R.drawable.ic_rec, Ios.BLUE, "Accesibilidad") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }
 
+        section(root, "Estilo")
+        card(root).apply {
+            segmented(this, "Forma de la isla", Prefs.SHAPE, listOf("Isla nueva", "Isla vieja (muesca)")) { prefs.setShape(it) }
+        }
+        footer(root, "Isla nueva: la píldora flotante (iPhone 14 Pro y posteriores). Isla vieja: la muesca pegada arriba como el iPhone 14, ideal para tapar la gota de la cámara (Galaxy A). Funciona todo igual en las dos; cada una guarda su propio tamaño.")
+
         section(root, "Isla en reposo")
         card(root).apply {
             slider(this, "Ancho", Prefs.W, 30, 240)
@@ -373,14 +379,14 @@ class MainActivity : Activity() {
     private val listeners = ArrayList<android.content.SharedPreferences.OnSharedPreferenceChangeListener>()
 
     /** Control segmentado de iOS: varias opciones en una barra gris con la elegida en blanco. */
-    private fun segmented(card: LinearLayout, title: String, key: String, options: List<String>) {
+    private fun segmented(card: LinearLayout, title: String, key: String, options: List<String>, onPick: ((Int) -> Unit)? = null) {
         val box = column().apply { setPadding(dp(16), dp(12), dp(16), dp(12)) }
         box.addView(label(17f, Ios.TEXT).apply { text = title })
         val bar = row().apply { background = roundBg(Ios.FILL, dp(9).toFloat()); setPadding(dp(2), dp(2), dp(2), dp(2)) }
         val segs = options.mapIndexed { i, o ->
             label(13f, Ios.TEXT).apply {
                 text = o; gravity = Gravity.CENTER
-                setOnClickListener { prefs.setInt(key, i) }
+                setOnClickListener { if (onPick != null) onPick(i) else prefs.setInt(key, i) }
             }.also { bar.addView(it, lp(0, dp(30), 1f)) }
         }
         fun refresh() {

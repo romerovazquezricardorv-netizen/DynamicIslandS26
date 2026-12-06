@@ -214,7 +214,10 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
                 dx = (hole.exactCenterX() - m.bounds.width() / 2f).toInt()
             }
         }
-        stageTop = (centerY - h / 2f + dp(prefs.offsetY)).toInt().coerceAtLeast(0)
+        // Isla vieja (muesca): siempre pegada al borde de arriba.
+        island.notch = prefs.notch
+        stageTop = if (prefs.notch) dp(prefs.offsetY).coerceAtLeast(0)
+                   else (centerY - h / 2f + dp(prefs.offsetY)).toInt().coerceAtLeast(0)
         island.translationX = (dx + dp(prefs.offsetX)).toFloat()
         island.baseH = h.toFloat()
         island.speed = when (prefs.int(Prefs.SPEED)) { 0 -> 0.72f; 2 -> 1.35f; else -> 1f }

@@ -33,6 +33,21 @@ class Prefs(ctx: Context) {
     /** Color de acento de la música: 0 = automático (del disco). */
     fun accent(auto: Int): Int = ACCENTS.getOrNull(int(ACCENT))?.takeIf { int(ACCENT) > 0 } ?: auto
 
+    /** Forma: 0 = isla nueva (píldora, iPhone 14 Pro+) · 1 = isla vieja (muesca pegada arriba, iPhone 14). */
+    val notch: Boolean get() = int(SHAPE) == 1
+
+    /** Cambia de forma guardando los tamaños de cada una por separado. */
+    fun setShape(v: Int) {
+        val old = int(SHAPE)
+        if (v == old) return
+        val e = sp.edit()
+        for (k in listOf(W, H, AW, AH)) e.putInt("s${old}_$k", int(k))
+        val defs = if (v == 1) mapOf(W to 150, H to 30, AW to 170, AH to 30) else mapOf(W to 90, H to 28, AW to 90, AH to 28)
+        for ((k, d) in defs) e.putInt(k, sp.getInt("s${v}_$k", d))
+        e.putInt(SHAPE, v)
+        e.apply()
+    }
+
     val width: Int get() = int(W)
     val height: Int get() = int(H)
     val actWidth: Int get() = int(AW)
@@ -65,10 +80,11 @@ class Prefs(ctx: Context) {
         const val N_W = "notifW"
         const val N_TEXT = "notifText"
         const val N_ALPHA = "notifAlpha"
-        const val EDGE = "edgeMargin"     // margen lateral libre para la hora y los iconos (dp)
+        const val EDGE = "edgeMargin"
+        const val SHAPE = "islandShape"     // margen lateral libre para la hora y los iconos (dp)
         const val BLOCKED = "blocked"
         val ACCENTS = listOf(0, 0xFFFFFFFF.toInt(), 0xFF0A84FF.toInt(), 0xFF30D158.toInt(), 0xFFBF5AF2.toInt(), 0xFFFF375F.toInt(), 0xFFFF9F0A.toInt())
-        val INTS = mapOf(EDGE to 74, FLASH to 0, FLASH_SIZE to 26, FLASH_COLOR to 0, SPEED to 1, N_STYLE to 1, N_Y to 6, N_X to 0, N_W to 320, N_TEXT to 12, N_ALPHA to 88, W to 90, H to 28, AW to 90, AH to 28, X to 0, Y to 0, SECS to 4, ACCENT to 0)
+        val INTS = mapOf(SHAPE to 0, EDGE to 74, FLASH to 0, FLASH_SIZE to 26, FLASH_COLOR to 0, SPEED to 1, N_STYLE to 1, N_Y to 6, N_X to 0, N_W to 320, N_TEXT to 12, N_ALPHA to 88, W to 90, H to 28, AW to 90, AH to 28, X to 0, Y to 0, SECS to 4, ACCENT to 0)
 
         val FEATURES = listOf(
             Feature("notifs", "Notificaciones"),

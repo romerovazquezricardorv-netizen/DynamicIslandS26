@@ -14,6 +14,12 @@
     </queries>
 
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Solo para buscar letras de canciones (lrclib.net) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Ecualizador real: lee el ritmo de la música que suena (no graba) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Botones de silenciar micrófono / altavoz en llamadas -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <application
         android:label="@string/app_name"
@@ -28,6 +34,15 @@
         </activity>
 
         <activity android:name=".AppsActivity" android:exported="false" />
+
+        <activity
+            android:name=".ReplyActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=".reply"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Dibuja la isla sobre todo (incluida la barra de estado) -->
         <service

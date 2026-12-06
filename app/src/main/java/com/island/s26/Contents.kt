@@ -68,6 +68,8 @@ object Contents {
         Kind.NAV -> R.drawable.ic_nav to Col.BLUE
         Kind.REC -> R.drawable.ic_rec to Col.RED
         Kind.LIVE -> R.drawable.ic_bolt to Col.GREEN
+        Kind.PROGRESS -> R.drawable.ic_download to Col.BLUE
+        Kind.TORCH -> R.drawable.ic_torch to Col.YELLOW
     }
 
     // ------------------------------------------------------------ compacto
@@ -137,9 +139,17 @@ object Contents {
                     IslandState.media?.let { md -> setArt(art, md); wave.color = e.prefs.accent(md.color); wave.playing = md.playing }
                 }
             }
-            is Item.Act -> {
+            is Item.Act -> if (i.a.kind == Kind.PROGRESS) {
+                // Descarga: icono de la app + anillo que se va llenando.
+                val icon = i.a.appIcon?.let { d -> ImageView(e.ctx).apply { setImageDrawable(d); roundCorners(m.lead * 0.28f) } }
+                    ?: e.ctx.tinted(R.drawable.ic_download, Col.BLUE)
+                val ring = RingView(e.ctx).apply { color = Col.BLUE }
+                frame(e, key, icon, m.lead, m.lead, ring, m.lead, m.lead) {
+                    IslandState.acts[i.key]?.let { ring.fraction = it.progress / 100f }
+                }
+            } else {
                 val (res, tint) = kindIcon(i.a.kind)
-                val icon = if (i.a.kind == Kind.LIVE && i.a.appIcon != null)
+                val icon = if ((i.a.kind == Kind.LIVE) && i.a.appIcon != null)
                     ImageView(e.ctx).apply { setImageDrawable(i.a.appIcon); roundCorners(m.lead * 0.28f) }
                 else e.ctx.tinted(res, tint)
                 val now = chronoText(i.a)
@@ -198,7 +208,7 @@ object Contents {
     /** Reproductor como el de One UI (Now Bar / panel de Samsung): carátula de fondo, onda y salida de audio. */
     private fun expMediaSamsung(e: Env): Content {
         val ctx = e.ctx
-        val h = e.dp(212)
+        val h = e.dp(if (e.prefs.on("lyrics")) 238 else 212)
         val root = FrameLayout(ctx)
         val bg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         if (android.os.Build.VERSION.SDK_INT >= 31)
@@ -240,6 +250,8 @@ object Contents {
         val art = artView(ctx, e.dp(10).toFloat())
         mid.addView(art, lp(e.dp(50), e.dp(50)).apply { marginStart = e.dp(12) })
         col.addView(mid, lp(-1, -2).apply { topMargin = e.dp(12) })
+        val lyric = lyricLabel(e)
+        if (e.prefs.on("lyrics")) col.addView(lyric, lp(-1, -2).apply { topMargin = e.dp(6) })
 
         // Barra ondulada + tiempos.
         val seek = SeekView(ctx).apply { wavy = true }
@@ -278,6 +290,7 @@ object Contents {
                 if (appIcon.tag !== ic) { appIcon.tag = ic; appIcon.setImageDrawable(ic) }
                 if (title.text != md.title) title.text = md.title
                 if (artist.text != md.artist) artist.text = md.artist
+                showLyric(e, lyric, md)
                 seek.color = e.prefs.accent(Color.WHITE)
                 seek.playing = md.playing
                 play.setRes(if (md.playing) R.drawable.ic_pause else R.drawable.ic_play)
@@ -313,6 +326,8 @@ object Contents {
         val wave = WaveView(ctx)
         top.addView(wave, lp(e.dp(26), e.dp(22)).apply { marginStart = e.dp(10) })
         col.addView(top)
+        val lyric = lyricLabel(e)
+        if (e.prefs.on("lyrics")) col.addView(lyric, lp(-1, -2).apply { topMargin = e.dp(10) })
 
         val prog = ctx.row()
         val pos = ctx.label(11f, Col.GRAY).apply { tabular() }
@@ -346,6 +361,7 @@ object Contents {
                 setArt(art, md)
                 if (title.text != md.title) title.text = md.title
                 if (artist.text != md.artist) artist.text = md.artist
+                showLyric(e, lyric, md)
                 wave.color = e.prefs.accent(md.color)
                 seek.color = e.prefs.accent(Color.WHITE)
                 wave.playing = md.playing
@@ -360,7 +376,24 @@ object Contents {
             Unit
         }
         bind()
-        return Content("e:media", col, e.expW, e.dp(204), bind)
+        return Content("e:media", col, e.expW, e.dp(if (e.prefs.on("lyrics")) 232 else 204), bind)
+    }
+
+    private fun lyricLabel(e: Env) = e.ctx.label(15f, bold = true).apply {
+        maxLines = 2; ellipsize = TextUtils.TruncateAt.END; text = ""
+    }
+
+    /** Letra de la línea que suena (cambia con un fundido suave). */
+    private fun showLyric(e: Env, v: TextView, md: MediaInfo) {
+        if (!e.prefs.on("lyrics")) return
+        val line = Lyrics.line(md.title, md.artist, md.duration, md.currentPos()) ?: ""
+        v.setTextColor(e.prefs.accent(if (md.color == Color.WHITE) Col.LIGHT else md.color))
+        if (v.text.toString() == line) return
+        v.animate().cancel()
+        v.animate().alpha(0f).translationY(-e.dp(4).toFloat()).setDuration(140).withEndAction {
+            v.text = line; v.translationY = e.dp(4).toFloat()
+            v.animate().alpha(1f).translationY(0f).setDuration(220).start()
+        }.start()
     }
 
     private fun avatarView(e: Env) = ImageView(e.ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; ovalClip() }
@@ -411,9 +444,31 @@ object Contents {
         val time = ctx.label(15f, Col.GREEN).apply { tabular() }
         c.addView(name); c.addView(time, lp(-2, -2).apply { topMargin = e.dp(3) })
         r.addView(c, lp(0, -2, 1f))
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        // Silenciar micrófono y altavoz: usa los botones de la app de teléfono; si no los da, el sistema.
+        var muteOn = am.isMicrophoneMute
+        @Suppress("DEPRECATION") var spkOn = am.isSpeakerphoneOn
+        lateinit var mute: ImageView
+        lateinit var spk: ImageView
+        fun paint() {
+            mute.background = circleBg(if (muteOn) Color.WHITE else Col.FILL); mute.setColorFilter(if (muteOn) Color.BLACK else Color.WHITE)
+            spk.background = circleBg(if (spkOn) Color.WHITE else Col.FILL); spk.setColorFilter(if (spkOn) Color.BLACK else Color.WHITE)
+        }
+        mute = ctx.circleButton(R.drawable.ic_mic, Col.FILL, Color.WHITE, 44, 11) {
+            muteOn = !muteOn
+            if (!sendPending(ctx, IslandState.acts[key]?.mute)) runCatching { am.isMicrophoneMute = muteOn }
+            paint(); e.poke()
+        }
+        spk = ctx.circleButton(R.drawable.ic_speaker, Col.FILL, Color.WHITE, 44, 11) {
+            spkOn = !spkOn
+            if (!sendPending(ctx, IslandState.acts[key]?.speaker)) runCatching { @Suppress("DEPRECATION") am.setSpeakerphoneOn(spkOn) }
+            paint(); e.poke()
+        }
+        paint()
         val hang = ctx.circleButton(R.drawable.ic_call_end, Col.RED, Color.WHITE, 50, 12) {
             if (!sendPending(ctx, IslandState.acts[key]?.hangup)) IslandState.remove(key)
         }
+        r.addView(mute); r.addView(ctx.space(e.dp(8))); r.addView(spk); r.addView(ctx.space(e.dp(10)))
         r.addView(hang)
         val bind = {
             IslandState.acts[key]?.let { a -> name.text = a.title; time.text = if (a.chrono) chronoText(a) else a.text; setAvatar(av, a) }
@@ -440,7 +495,9 @@ object Contents {
         r.addView(big, lp(-2, -2).apply { marginStart = e.dp(8) })
         val bind = {
             IslandState.acts[key]?.let { a ->
-                if (icon.tag !== a.appIcon) { icon.tag = a.appIcon; icon.setImageDrawable(a.appIcon) }
+                if (a.appIcon == null) {
+                    if (icon.tag != "k") { icon.tag = "k"; val (res, tint) = kindIcon(a.kind); icon.setImageResource(res); icon.setColorFilter(tint); val p = e.dp(8); icon.setPadding(p, p, p, p); icon.background = circleBg(Col.FILL) }
+                } else if (icon.tag !== a.appIcon) { icon.tag = a.appIcon; icon.setImageDrawable(a.appIcon) }
                 app.text = a.appName; title.text = a.title; text.text = a.text
                 text.visibility = if (a.text.isBlank()) View.GONE else View.VISIBLE
                 big.setTextColor(kindIcon(a.kind).second)
@@ -461,7 +518,12 @@ object Contents {
 
     fun alert(e: Env, a: Alert, key: String): Content = when (a) {
         is Alert.Notif -> notifCard(e, a, key)
-        is Alert.Charging -> batteryAlert(e, key, "Cargando", a.pct, Col.GREEN)
+        is Alert.Charging -> charging(e, key, a.pct)
+        is Alert.Unlock -> unlock(e, key)
+        is Alert.Alarm -> wide(e, key, R.drawable.ic_alarm, Col.ORANGE, a.time, a.inText, Col.ORANGE)
+        is Alert.Dnd -> pill(e, key, R.drawable.ic_moon, Col.PURPLE, "No molestar", if (a.on) "Sí" else "No", if (a.on) Col.PURPLE else Col.GRAY)
+        is Alert.Torch -> pill(e, key, R.drawable.ic_torch, if (a.on) Col.YELLOW else Col.FILL, "Linterna", if (a.on) "Sí" else "No", if (a.on) Col.YELLOW else Col.GRAY)
+        is Alert.Done -> done(e, key, a)
         is Alert.LowBattery -> batteryAlert(e, key, "Batería baja", a.pct, Col.RED)
         is Alert.Ringer -> ringer(e, key, a.mode)
         is Alert.Headphones -> headphones(e, key, a.name)
@@ -478,6 +540,105 @@ object Contents {
         right.addView(pctText, lp(pw, -2).apply { marginEnd = e.dp(4) })
         right.addView(bat, lp(bw, (m.h * 0.44f).toInt()))
         return frame(e, key, left, lw, m.h, right, pw + e.dp(4) + bw, m.h) {}
+    }
+
+    /** Cargando, como iPhone: rayo, porcentaje y una pila que se llena con un brillo. */
+    private fun charging(e: Env, key: String, pct: Int): Content {
+        val m = M(e)
+        val bolt = e.ctx.tinted(R.drawable.ic_bolt, Col.GREEN)
+        val (left, lw) = sideText(e, Color.WHITE, "Cargando", end = false)
+        left.typeface = Typeface.DEFAULT
+        val l = e.ctx.row()
+        l.addView(bolt, lp(m.lead, m.lead).apply { marginEnd = e.dp(3) })
+        l.addView(left, lp(lw, -2))
+        val (pctText, pw) = sideText(e, Col.GREEN, "$pct%", end = true)
+        val bw = (m.h * 1.0f).toInt()
+        val bat = BatteryView(e.ctx).apply { level = pct / 100f; color = Col.GREEN }
+        val right = e.ctx.row(Gravity.END or Gravity.CENTER_VERTICAL)
+        right.addView(pctText, lp(pw, -2).apply { marginEnd = e.dp(5) })
+        right.addView(bat, lp(bw, (m.h * 0.48f).toInt()))
+        bat.post { bat.animateFill() }
+        bolt.scaleX = 0.3f; bolt.scaleY = 0.3f; bolt.alpha = 0f
+        bolt.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(120).setDuration(420)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
+        return frame(e, key, l, m.lead + e.dp(3) + lw, m.h, right, pw + e.dp(5) + bw, m.h) {}
+    }
+
+    /** Al desbloquear: el candado se abre con un destello verde. */
+    private fun unlock(e: Env, key: String): Content {
+        val m = M(e)
+        val lock = LockView(e.ctx)
+        lock.post { lock.play() }
+        return frame(e, key, lock, m.lead, m.lead, View(e.ctx), m.lead, m.lead) {}
+    }
+
+    /** Píldora con icono de color a la izquierda y texto/estado a la derecha. */
+    private fun pill(e: Env, key: String, res: Int, bg: Int, label: String, state: String, stateColor: Int): Content {
+        val m = M(e)
+        val icon = e.ctx.tinted(res, if (bg == Col.YELLOW) Color.BLACK else Color.WHITE).apply {
+            background = roundBg(bg, m.lead / 2f)
+            val p = (m.lead * 0.2f).toInt(); setPadding(p, p, p, p)
+        }
+        val pw = (m.lead * 1.5f).toInt()
+        val (txt, tw) = sideText(e, Color.WHITE, label, end = false)
+        txt.typeface = Typeface.DEFAULT
+        val l = e.ctx.row()
+        l.addView(icon, lp(pw, m.lead).apply { marginEnd = e.dp(6) })
+        l.addView(txt, lp(tw, -2))
+        val (st, sw) = sideText(e, stateColor, state, end = true)
+        return frame(e, key, l, pw + e.dp(6) + tw, m.lead, st, sw, m.h) {}
+    }
+
+    /** Icono + texto grande a la izquierda y texto pequeño a la derecha (p. ej. la alarma). */
+    private fun wide(e: Env, key: String, res: Int, tint: Int, big: String, small: String, smallColor: Int): Content {
+        val m = M(e)
+        val icon = e.ctx.tinted(res, tint)
+        val (txt, tw) = sideText(e, Color.WHITE, big, end = false)
+        val l = e.ctx.row()
+        l.addView(icon, lp(m.lead, m.lead).apply { marginEnd = e.dp(5) })
+        l.addView(txt, lp(tw, -2))
+        val (st, sw) = sideText(e, smallColor, small, end = true)
+        st.typeface = Typeface.DEFAULT
+        st.setTextSize(TypedValue.COMPLEX_UNIT_PX, m.h * 0.4f)
+        return frame(e, key, l, m.lead + e.dp(5) + tw, m.lead, st, sw, m.h) {}
+    }
+
+    /** Descarga terminada: icono de la app y "Listo ✓" que aparece con un rebote suave. */
+    private fun done(e: Env, key: String, a: Alert.Done): Content {
+        val m = M(e)
+        val icon = a.icon?.let { d -> ImageView(e.ctx).apply { setImageDrawable(d); roundCorners(m.lead * 0.28f) } }
+            ?: e.ctx.tinted(R.drawable.ic_download, Col.BLUE)
+        val (txt, tw) = sideText(e, Col.GREEN, if (a.app == ReplyActivity.SENT) "Enviado" else "Listo", end = true)
+        val check = e.ctx.tinted(R.drawable.ic_check, Color.WHITE).apply {
+            background = circleBg(Col.GREEN); val p = (m.lead * 0.16f).toInt(); setPadding(p, p, p, p)
+        }
+        val r = e.ctx.row(Gravity.END or Gravity.CENTER_VERTICAL)
+        r.addView(txt, lp(tw, -2).apply { marginEnd = e.dp(5) })
+        r.addView(check, lp(m.lead, m.lead))
+        check.scaleX = 0f; check.scaleY = 0f
+        check.animate().scaleX(1f).scaleY(1f).setStartDelay(150).setDuration(380)
+            .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
+        return frame(e, key, icon, m.lead, m.lead, r, tw + e.dp(5) + m.lead, m.lead) {}
+    }
+
+    /** Panel rápido (pulsación larga con la isla en reposo): linterna, No molestar y ajustes. */
+    fun quick(e: Env, torch: () -> Unit, dnd: () -> Unit, settings: () -> Unit): Content {
+        val ctx = e.ctx
+        val r = ctx.row(Gravity.CENTER).apply { setPadding(e.dp(16), e.dp(4), e.dp(16), e.dp(4)) }
+        fun tile(res: Int, label: String, on: () -> Boolean, onColor: Int, act: () -> Unit): View {
+            val c = ctx.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
+            lateinit var b: ImageView
+            fun paint() { val o = on(); b.background = circleBg(if (o) onColor else Col.FILL); b.setColorFilter(if (o && onColor == Col.YELLOW) Color.BLACK else Color.WHITE) }
+            b = ctx.circleButton(res, Col.FILL, Color.WHITE, 50, 13) { act(); e.poke(); b.postDelayed({ paint() }, 250) }
+            paint()
+            c.addView(b)
+            c.addView(ctx.label(11f, Col.LIGHT).apply { text = label; gravity = Gravity.CENTER }, lp(-2, -2).apply { topMargin = e.dp(5) })
+            return c
+        }
+        r.addView(tile(R.drawable.ic_torch, "Linterna", { Torch.on }, Col.YELLOW, torch), lp(0, -2, 1f))
+        r.addView(tile(R.drawable.ic_moon, "No molestar", { IslandNotificationService.dndOn }, Col.PURPLE, dnd), lp(0, -2, 1f))
+        r.addView(tile(R.drawable.ic_settings, "Ajustes", { false }, Col.FILL, settings), lp(0, -2, 1f))
+        return Content("q", r, minOf(e.expW, e.dp(300)), e.dp(96))
     }
 
     private fun ringer(e: Env, key: String, mode: Int): Content {

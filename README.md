@@ -26,9 +26,24 @@ Si hay dos actividades a la vez (p. ej. música + temporizador), la segunda se s
 - Destello de fusión al cerrar o abrir una app con actividad en la isla
 - Ajustes con el aspecto de iPhone (switches verdes, iconos de colores)
 
+## Extras
+- Responder mensajes desde la isla (WhatsApp, Instagram, Telegram… si ofrecen "Responder")
+- Botones de silenciar micrófono y altavoz en llamadas
+- Ecualizador que se mueve con la música real (permiso de micrófono; no graba)
+- Letras sincronizadas en el reproductor (lrclib.net; solo se envía título, artista y duración)
+- Anillo de progreso para descargas y "Listo ✓" al terminar
+- Animación de carga estilo iPhone y próxima alarma al cargar de noche
+- Candado que se abre al desbloquear
+
+## Permisos
+Notificaciones y accesibilidad (para dibujar la isla), vibración, internet (solo letras),
+micrófono (solo ecualizador, opcional) y ajustes de audio (botones de llamada).
+
 ## Gestos
 - **Tocar**: abre la app · **Mantener**: expande · **Deslizar arriba**: cierra
-- **Mantener la isla vacía**: abre los ajustes
+- **Mantener la isla vacía**: panel rápido (linterna, No molestar, ajustes)
+- **Doble toque en la isla vacía**: linterna
+- **Mantener un mensaje**: responder sin salir de la app
 - **Deslizar a izquierda/derecha**: cambia entre actividades (música, temporizador, pedidos…) con efecto de tarjetas; en modo expandido aparecen puntitos de página
 
 ## Descarga

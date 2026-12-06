@@ -27,10 +27,16 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Gestos comunes: toque, pulsación larga y deslizar hacia arriba. */
-private fun gestures(v: View, tap: () -> Unit, long: () -> Unit, swipeUp: () -> Unit) =
+private fun gestures(
+    v: View, tap: () -> Unit, long: () -> Unit, swipeUp: () -> Unit,
+    /** Si devuelve true, se espera un posible doble toque antes de contar el toque simple. */
+    wantsDouble: () -> Boolean = { false }, double: () -> Unit = {},
+) =
     GestureDetector(v.context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
-        override fun onSingleTapUp(e: MotionEvent): Boolean { tap(); return true }
+        override fun onSingleTapUp(e: MotionEvent): Boolean { if (!wantsDouble()) tap(); return true }
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean { if (wantsDouble()) tap(); return true }
+        override fun onDoubleTap(e: MotionEvent): Boolean { if (wantsDouble()) { tick(v.context); double() }; return true }
         override fun onLongPress(e: MotionEvent) {
             tick(v.context)
             long()
@@ -67,6 +73,9 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
     var longAction: () -> Unit = {}
     var swipeUpAction: () -> Unit = {}
     var outsideAction: () -> Unit = {}
+    /** Doble toque (solo cuando wantsDouble() es true, p. ej. con la isla en reposo). */
+    var wantsDouble: () -> Boolean = { false }
+    var doubleAction: () -> Unit = {}
     /** Deslizar a los lados: +1 = siguiente (dedo a la izquierda), -1 = anterior. Devuelve si cambió algo. */
     var swipeHAction: (Int) -> Boolean = { false }
     var onTargetRect: (RectF) -> Unit = {}
@@ -90,7 +99,7 @@ class IslandView(ctx: Context) : FrameLayout(ctx) {
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; color = 0xDDFFFFFF.toInt(); strokeWidth = ctx.dp(1.5f).toFloat()
     }
-    private val gd = gestures(this, { tapAction() }, { longAction() }, { swipeUpAction() })
+    private val gd = gestures(this, { tapAction() }, { longAction() }, { swipeUpAction() }, { wantsDouble() }, { doubleAction() })
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -531,10 +540,11 @@ class GhostView(ctx: Context, private val island: IslandView) : View(ctx) {
 class BannerView(ctx: Context) : FrameLayout(ctx) {
     var tapAction: () -> Unit = {}
     var dismissAction: () -> Unit = {}
+    var longAction: () -> Unit = {}
     var onShown: () -> Unit = {}
     var showing = false
         private set
-    private val gd = gestures(this, { tapAction() }, {}, { dismissAction() })
+    private val gd = gestures(this, { tapAction() }, { longAction() }, { dismissAction() })
 
     init { alpha = 0f; visibility = GONE; clipToPadding = false }
 

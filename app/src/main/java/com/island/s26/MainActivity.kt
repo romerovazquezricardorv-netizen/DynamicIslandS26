@@ -40,7 +40,16 @@ class MainActivity : Activity() {
         "hideForeground" to (R.drawable.ic_next to Ios.PURPLE),
         "suction" to (R.drawable.ic_prev to Ios.INDIGO),
         "hideLandscape" to (R.drawable.ic_play to Ios.GRAY),
+        "reply" to (R.drawable.ic_send to Ios.BLUE),
+        "quick" to (R.drawable.ic_torch to Ios.ORANGE),
+        "unlock" to (R.drawable.ic_check to Ios.GREEN),
+        "alarm" to (R.drawable.ic_alarm to Ios.ORANGE),
+        "downloads" to (R.drawable.ic_download to Ios.BLUE),
+        "visualizer" to (R.drawable.ic_mic to Ios.PINK),
+        "lyrics" to (R.drawable.ic_music to Ios.PURPLE),
     )
+
+    private val extras = setOf("reply", "quick", "unlock", "alarm", "downloads", "visualizer", "lyrics")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,11 +103,20 @@ class MainActivity : Activity() {
 
         section(root, "Funciones")
         card(root).apply {
-            Prefs.FEATURES.forEachIndexed { i, f ->
+            Prefs.FEATURES.filter { it.key !in extras }.forEachIndexed { i, f ->
                 if (i > 0) divider(this, true)
                 toggle(this, f)
             }
         }
+
+        section(root, "Extras")
+        card(root).apply {
+            Prefs.FEATURES.filter { it.key in extras }.forEachIndexed { i, f ->
+                if (i > 0) divider(this, true)
+                toggle(this, f)
+            }
+        }
+        footer(root, "Responder: mantén pulsado un mensaje (si la app ofrece \"Responder\"). Linterna: doble toque en la isla vacía; mantenla pulsada para el panel rápido con No molestar. El ecualizador real pide permiso de micrófono solo para leer el ritmo de la música que suena; no graba ni guarda nada. Las letras se buscan en lrclib.net enviando solo el título, artista y duración de la canción.")
 
         section(root, "Notificaciones")
         card(root).apply {
@@ -179,6 +197,14 @@ class MainActivity : Activity() {
             isFillViewport = true
             addView(root)
         })
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
+        super.onRequestPermissionsResult(code, perms, res)
+        if (code == 7 && res.firstOrNull() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            prefs.setOn("visualizer", false)
+            refreshers.forEach { it() }
+        }
     }
 
     override fun onResume() {
@@ -317,7 +343,11 @@ class MainActivity : Activity() {
         r.addView(label(17f, Ios.TEXT).apply { text = f.label; maxLines = 2 }, lp(0, -2, 1f))
         val sw = IosSwitch(this).apply {
             checked = prefs.on(f.key)
-            onChange = { prefs.setOn(f.key, it) }
+            onChange = { on ->
+                prefs.setOn(f.key, on)
+                if (on && f.key == "visualizer" && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 7)
+            }
         }
         r.setOnClickListener { sw.toggle() }
         refreshers.add { sw.checked = prefs.on(f.key) }

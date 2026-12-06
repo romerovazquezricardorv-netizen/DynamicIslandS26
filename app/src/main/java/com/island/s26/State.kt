@@ -16,7 +16,7 @@ object Diag {
 }
 
 /** Actividades en vivo (como las "Live Activities" del iPhone), por prioridad. */
-enum class Kind(val priority: Int) { INCOMING(0), CALL(1), REC(2), TIMER(3), LIVE(4), NAV(5) }
+enum class Kind(val priority: Int) { INCOMING(0), CALL(1), REC(2), TIMER(3), LIVE(4), NAV(5), PROGRESS(6), TORCH(7) }
 
 data class LiveAct(
     val key: String,
@@ -38,6 +38,9 @@ data class LiveAct(
     val short: String = "",
     /** Progreso 0..100, o -1 si no tiene. */
     val progress: Int = -1,
+    /** Botones de la llamada (si la app de teléfono los ofrece). */
+    val mute: PendingIntent? = null,
+    val speaker: PendingIntent? = null,
 )
 
 data class MediaInfo(
@@ -61,7 +64,16 @@ data class MediaInfo(
 
 /** Avisos breves que aparecen y se van solos. */
 sealed class Alert {
-    data class Notif(val icon: Drawable?, val app: String, val title: String, val text: String, val intent: PendingIntent?) : Alert()
+    data class Notif(
+        val icon: Drawable?, val app: String, val title: String, val text: String, val intent: PendingIntent?,
+        /** Acción "Responder" de la notificación (WhatsApp, Instagram…), si tiene. */
+        val reply: android.app.Notification.Action? = null,
+    ) : Alert()
+    object Unlock : Alert()
+    data class Alarm(val time: String, val inText: String) : Alert()
+    data class Dnd(val on: Boolean) : Alert()
+    data class Torch(val on: Boolean) : Alert()
+    data class Done(val icon: Drawable?, val app: String) : Alert()
     data class Charging(val pct: Int) : Alert()
     data class LowBattery(val pct: Int) : Alert()
     data class Ringer(val mode: Int) : Alert()

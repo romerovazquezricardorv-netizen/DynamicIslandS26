@@ -20,6 +20,8 @@ import android.widget.TextView
 
 object Col {
     val GREEN = 0xFF30D158.toInt()
+    val YELLOW = 0xFFFFD60A.toInt()
+    val PURPLE = 0xFFBF5AF2.toInt()
     val ORANGE = 0xFFFF9F0A.toInt()
     val BLUE = 0xFF0A84FF.toInt()
     val RED = 0xFFFF453A.toInt()

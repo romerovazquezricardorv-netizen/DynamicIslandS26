@@ -51,13 +51,20 @@ class IslandNotificationService : NotificationListenerService() {
     }
 
     override fun onListenerConnected() {
+        instance = this
         msm = getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager
         runCatching { msm?.addOnActiveSessionsChangedListener(sessionsListener, me()) }
         refreshSessions()
         runCatching { activeNotifications }.getOrNull()?.forEach { handle(it, null, initial = true) }
     }
 
+    override fun onInterruptionFilterChanged(filter: Int) {
+        val on = filter != INTERRUPTION_FILTER_ALL && filter != INTERRUPTION_FILTER_UNKNOWN
+        if (on != dndOn) { dndOn = on; IslandState.alert(Alert.Dnd(on)) }
+    }
+
     override fun onListenerDisconnected() {
+        if (instance === this) instance = null
         runCatching { msm?.removeOnActiveSessionsChangedListener(sessionsListener) }
         controller?.unregisterCallback(mediaCallback)
     }
@@ -114,6 +121,10 @@ class IslandNotificationService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         clockBase.remove(sbn.key); clockVal.remove(sbn.key)
+        // Una descarga que se quita casi completa = terminada: "Listo ✓".
+        IslandState.acts[sbn.key]?.let { a ->
+            if (a.kind == Kind.PROGRESS && a.progress >= 85) IslandState.alert(Alert.Done(a.appIcon, a.appName))
+        }
         seen.remove(sbn.key)
         IslandState.remove(sbn.key)
     }
@@ -144,7 +155,8 @@ class IslandNotificationService : NotificationListenerService() {
             ?.toString() ?: return
         val text = (ex.getCharSequence(Notification.EXTRA_TEXT) ?: ex.getCharSequence(Notification.EXTRA_BIG_TEXT))?.toString() ?: ""
         val avatar = runCatching { n.getLargeIcon()?.loadDrawable(this) }.getOrNull()
-        IslandState.alert(Alert.Notif(avatar ?: appIcon(sbn.packageName), appName(sbn.packageName), title, text, n.contentIntent))
+        val reply = n.actions.orEmpty().firstOrNull { act -> act.remoteInputs?.any { it.allowFreeFormInput } == true }
+        IslandState.alert(Alert.Notif(avatar ?: appIcon(sbn.packageName), appName(sbn.packageName), title, text, n.contentIntent, reply))
     }
 
     private fun liveAct(sbn: StatusBarNotification): LiveAct? {
@@ -191,6 +203,8 @@ class IslandNotificationService : NotificationListenerService() {
             sbn.packageName in CLOCK_PKGS && CLOCK_HINT.containsMatchIn("$rawTitle $rawText ${n.channelId} ${actions.joinToString(" ") { it.title ?: "" }}".lowercase()) -> Kind.TIMER
             // Pedidos y viajes (Uber, Rappi, DiDi…), marcadores y "Live Updates" de Android 16.
             isLive(sbn) -> Kind.LIVE
+            // Descargas / subidas / instalaciones con barra de progreso (Play Store, Chrome, Drive…).
+            ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 && !ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE) -> Kind.PROGRESS
             else -> return null
         }
         val person = ex.person("android.callPerson")?.name?.toString()
@@ -204,6 +218,7 @@ class IslandNotificationService : NotificationListenerService() {
             Kind.LIVE -> ETA.find(both)?.let { "${it.groupValues[1]} min" }
                 ?: (if (sbn.packageName.startsWithAny(SPORTS_PKGS)) SCORE.find(both)?.let { "${it.groupValues[1]}-${it.groupValues[2]}" } else null)
                 ?: (if (progress >= 0) "$progress%" else "")
+            Kind.PROGRESS -> if (progress >= 0) "$progress%" else ""
             else -> ""
         }
         val avatar = runCatching { n.getLargeIcon()?.loadDrawable(this) }.getOrNull()
@@ -262,6 +277,8 @@ class IslandNotificationService : NotificationListenerService() {
             countDown = countDown,
             intent = n.contentIntent ?: n.fullScreenIntent,
             answer = answer, decline = decline, hangup = hangup,
+            mute = if (kind == Kind.CALL) action(MUTE) else null,
+            speaker = if (kind == Kind.CALL) action(SPEAKER) else null,
             short = shortTxt, progress = progress,
         )
     }
@@ -297,9 +314,22 @@ class IslandNotificationService : NotificationListenerService() {
     }
 
     companion object {
+        @Volatile var instance: IslandNotificationService? = null
+        var dndOn = false
+
+        /** Activa/desactiva "No molestar" (los servicios de notificaciones pueden hacerlo sin permisos extra). */
+        fun toggleDnd(): Boolean {
+            val s = instance ?: return false
+            val on = s.currentInterruptionFilter != INTERRUPTION_FILTER_ALL
+            runCatching { s.requestInterruptionFilter(if (on) INTERRUPTION_FILTER_ALL else INTERRUPTION_FILTER_PRIORITY) }
+            return true
+        }
+
         private val ANSWER = Regex("answer|contestar|responder|aceptar|atender")
         private val DECLINE = Regex("decline|rechazar|colgar|finalizar|terminar|end|hang")
         private val CLOCK_HINT = Regex("timer|temporizador|stopwatch|cron[oó]metro|parcial|lap|pausar|reanudar|restante")
+        private val MUTE = Regex("mute|silenciar|micr[oó]fono|silencio")
+        private val SPEAKER = Regex("speaker|altavoz|altavoces")
         private val TIMER_WORDS = Regex("timer|temporizador|restante|remaining")
         private val STOPWATCH_WORDS = Regex("stopwatch|cron[oó]metro|parcial|lap")
         private val PAUSED_WORDS = Regex("reanudar|resume|continuar|pausad|paused")

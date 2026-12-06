@@ -77,6 +77,13 @@ class Prefs(ctx: Context) {
             Feature("hideForeground", "Ocultar la actividad de la app abierta (como iPhone)"),
             Feature("suction", "Destello de fusión al abrir y cerrar apps"),
             Feature("hideLandscape", "Ocultar en horizontal (vídeos, juegos)"),
+            Feature("reply", "Responder mensajes desde la isla (mantén pulsado)"),
+            Feature("quick", "Doble toque: linterna · Mantener: panel rápido"),
+            Feature("unlock", "Animación al desbloquear"),
+            Feature("alarm", "Próxima alarma al cargar de noche"),
+            Feature("downloads", "Descargas y progreso"),
+            Feature("visualizer", "Ecualizador real (usa el micrófono)", def = false),
+            Feature("lyrics", "Letras de canciones (usa internet)", def = false),
         )
     }
 }

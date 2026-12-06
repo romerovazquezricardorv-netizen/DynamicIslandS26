@@ -78,8 +78,9 @@ class WaveView(ctx: Context) : View(ctx) {
         paint.strokeWidth = step * 0.55f
         val t = (SystemClock.uptimeMillis() - t0) / 1000f
         for (i in 0 until n) {
-            val amp = if (playing) 0.25f + 0.75f * abs(sin(t * speeds[i] + i * 1.7f)) * (0.6f + 0.4f * abs(sin(t * 1.3f + i)))
-                      else 0.1f
+            val amp = if (!playing) 0.1f
+                      else if (AudioViz.active) 0.14f + 0.86f * AudioViz.levels[i]
+                      else 0.25f + 0.75f * abs(sin(t * speeds[i] + i * 1.7f)) * (0.6f + 0.4f * abs(sin(t * 1.3f + i)))
             val half = (height - paint.strokeWidth) * amp / 2f
             val x = step * i + step / 2
             c.drawLine(x, height / 2f - half, x, height / 2f + half, paint)
@@ -168,11 +169,28 @@ class SeekView(ctx: Context) : View(ctx) {
     }
 }
 
-/** Icono de batería dibujado. */
+/** Icono de batería dibujado. Con [animateFill] se llena desde 0 con un brillo que la recorre (al cargar). */
 class BatteryView(ctx: Context) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     var level = 1f
     var color = Col.GREEN
+    private var shown = 1f
+    private var shine = -1f
+
+    fun animateFill() {
+        android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1400
+            interpolator = android.view.animation.PathInterpolator(0.25f, 0f, 0.1f, 1f)
+            addUpdateListener {
+                val f = it.animatedValue as Float
+                shown = (f / 0.7f).coerceAtMost(1f)
+                shine = if (f > 0.55f) (f - 0.55f) / 0.45f else -1f
+                invalidate()
+            }
+            start()
+        }
+        shown = 0f
+    }
 
     override fun onDraw(c: Canvas) {
         val bodyW = width * 0.9f
@@ -182,8 +200,143 @@ class BatteryView(ctx: Context) : View(ctx) {
         c.drawRoundRect(sw / 2, sw / 2, bodyW - sw / 2, height - sw / 2, r, r, p)
         p.style = Paint.Style.FILL; p.color = color
         val pad = sw * 1.8f
-        c.drawRoundRect(pad, pad, pad + (bodyW - pad * 2) * level.coerceIn(0.08f, 1f), height - pad, r * 0.6f, r * 0.6f, p)
+        val fillR = pad + (bodyW - pad * 2) * (level * shown).coerceIn(0.08f, 1f)
+        c.drawRoundRect(pad, pad, fillR, height - pad, r * 0.6f, r * 0.6f, p)
+        if (shine in 0f..1f) {
+            // Brillo que recorre la carga.
+            val x = pad + (fillR - pad) * shine
+            val w = height * 0.9f
+            p.shader = android.graphics.LinearGradient(x - w, 0f, x + w, 0f, intArrayOf(0x00FFFFFF, 0x99FFFFFF.toInt(), 0x00FFFFFF), null, android.graphics.Shader.TileMode.CLAMP)
+            c.drawRoundRect(pad, pad, fillR, height - pad, r * 0.6f, r * 0.6f, p)
+            p.shader = null
+        }
         p.color = 0x80FFFFFF.toInt()
         c.drawRoundRect(bodyW + sw * 0.5f, height * 0.33f, width.toFloat(), height * 0.67f, sw, sw, p)
+    }
+}
+
+/** Anillo de progreso (descargas). */
+class RingView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    var color = Col.BLUE
+    var fraction = 0f
+        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+    override fun onDraw(c: Canvas) {
+        val sw = minOf(width, height) * 0.16f
+        p.strokeWidth = sw
+        val r = minOf(width, height) / 2f - sw
+        val cx = width / 2f; val cy = height / 2f
+        p.color = 0x33FFFFFF
+        c.drawCircle(cx, cy, r, p)
+        p.color = color
+        c.drawArc(cx - r, cy - r, cx + r, cy + r, -90f, 360f * fraction, false, p)
+    }
+}
+
+/** Candado que se abre (al desbloquear el teléfono), como Face ID. */
+class LockView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var open = 0f
+    private var glow = 0f
+    var color = Color.WHITE
+
+    fun play() {
+        android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 900; startDelay = 120
+            interpolator = android.view.animation.PathInterpolator(0.3f, 0f, 0.1f, 1f)
+            addUpdateListener {
+                val f = it.animatedValue as Float
+                open = f
+                glow = if (f < 0.5f) f * 2 else 2 - f * 2
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val bw = w * 0.62f; val bh = h * 0.42f
+        val bl = (w - bw) / 2; val bt = h * 0.5f
+        // Brillo detrás del candado al abrirse.
+        if (glow > 0f) {
+            p.style = Paint.Style.FILL
+            p.shader = android.graphics.RadialGradient(w / 2, h * 0.6f, w * 0.6f, intArrayOf(Color.argb((glow * 140).toInt(), 0x34, 0xC7, 0x59), 0x0034C759), null, android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(w / 2, h * 0.6f, w * 0.6f, p)
+            p.shader = null
+        }
+        val col = blendTo(color, Col.GREEN, open)
+        // Cuerpo.
+        p.style = Paint.Style.FILL; p.color = col
+        c.drawRoundRect(bl, bt, bl + bw, bt + bh, bh * 0.22f, bh * 0.22f, p)
+        // Arco: sube y gira desde la izquierda al abrirse.
+        p.style = Paint.Style.STROKE; p.strokeWidth = w * 0.1f; p.strokeCap = Paint.Cap.ROUND
+        val aw = bw * 0.62f
+        val lift = h * 0.12f * open
+        c.save()
+        c.translate(0f, -lift)
+        c.rotate(-28f * open, bl + bw / 2 - aw / 2, bt)
+        val top = bt - h * 0.32f
+        c.drawArc(w / 2 - aw / 2, top, w / 2 + aw / 2, top + aw, 180f, 180f, false, p)
+        c.drawLine(w / 2 - aw / 2, top + aw / 2, w / 2 - aw / 2, bt, p)
+        c.drawLine(w / 2 + aw / 2, top + aw / 2, w / 2 + aw / 2, bt - h * 0.06f * open, p)
+        c.restore()
+    }
+
+    private fun blendTo(a: Int, b: Int, t: Float): Int {
+        fun ch(s: Int) = ((((a shr s) and 0xFF) + ((((b shr s) and 0xFF) - ((a shr s) and 0xFF)) * t)).toInt() and 0xFF) shl s
+        return (0xFF shl 24) or ch(16) or ch(8) or ch(0)
+    }
+}
+
+/**
+ * Ecualizador real: escucha la salida de audio (no graba nada) y calcula 5 bandas.
+ * Necesita el permiso de micrófono; si no lo hay, la onda sigue siendo la animada.
+ */
+object AudioViz {
+    val levels = FloatArray(5)
+    @Volatile var active = false
+        private set
+    private var viz: android.media.audiofx.Visualizer? = null
+    private val peak = FloatArray(5) { 1f }
+
+    fun start() {
+        if (viz != null) return
+        runCatching {
+            val v = android.media.audiofx.Visualizer(0)
+            v.enabled = false
+            v.captureSize = android.media.audiofx.Visualizer.getCaptureSizeRange()[1].coerceAtMost(512)
+            v.setDataCaptureListener(object : android.media.audiofx.Visualizer.OnDataCaptureListener {
+                override fun onWaveFormDataCapture(v: android.media.audiofx.Visualizer?, w: ByteArray?, rate: Int) = Unit
+                override fun onFftDataCapture(v: android.media.audiofx.Visualizer?, fft: ByteArray?, rate: Int) { if (fft != null) feed(fft) }
+            }, android.media.audiofx.Visualizer.getMaxCaptureRate() / 2, false, true)
+            v.enabled = true
+            viz = v
+            active = true
+        }.onFailure { stop() }
+    }
+
+    fun stop() {
+        active = false
+        runCatching { viz?.enabled = false; viz?.release() }
+        viz = null
+        levels.fill(0f)
+    }
+
+    private val edges = intArrayOf(1, 3, 6, 12, 24, 48)
+
+    private fun feed(fft: ByteArray) {
+        val n = fft.size / 2
+        for (b in 0 until 5) {
+            var sum = 0f; var cnt = 0
+            for (k in edges[b] until minOf(edges[b + 1], n)) {
+                val re = fft[2 * k].toFloat(); val im = fft[2 * k + 1].toFloat()
+                sum += kotlin.math.sqrt(re * re + im * im); cnt++
+            }
+            val m = if (cnt > 0) sum / cnt else 0f
+            peak[b] = maxOf(m, peak[b] * 0.995f, 4f)
+            val target = (m / peak[b]).coerceIn(0f, 1f)
+            levels[b] = if (target > levels[b]) target else levels[b] * 0.82f + target * 0.18f
+        }
     }
 }

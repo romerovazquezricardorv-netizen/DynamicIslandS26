@@ -27,7 +27,7 @@ class IslandController(
         /** Efecto succión: una "ventana" negra con el icono entra (absorb) o sale (emit) de la isla. */
         fun ghost(color: Int, absorb: Boolean)
         /** Notificación discreta bajo la cámara (null = ocultar). */
-        fun banner(a: Alert.Notif?, tap: () -> Unit, dismiss: () -> Unit)
+        fun banner(a: Alert.Notif?, tap: () -> Unit, dismiss: () -> Unit, long: () -> Unit = {})
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -42,11 +42,13 @@ class IslandController(
     /** Actividad elegida al deslizar (va primero en la isla). */
     private var selKey: String? = null
     private var navDir = 0
+    /** Panel rápido abierto (linterna, No molestar, ajustes). */
+    private var quick = false
 
     private val tick = Runnable { ticking = false; render() }
     private val endAlert = Runnable { alert = null; render() }
     private val endBanner = Runnable { host.banner(null, {}, {}) }
-    private val autoCollapse = Runnable { expandedKey = null; render() }
+    private val autoCollapse = Runnable { expandedKey = null; quick = false; render() }
 
     init {
         island.tapAction = ::onTap
@@ -55,7 +57,9 @@ class IslandController(
         island.swipeHAction = ::swipe
         // Tocar fuera solo cierra la isla expandida; las notificaciones se quedan aunque uses el teléfono
         // (se van solas al acabar su tiempo o deslizándolas hacia arriba).
-        island.outsideAction = { if (expandedKey != null) { expandedKey = null; render() } }
+        island.outsideAction = { if (expandedKey != null || quick) { expandedKey = null; quick = false; render() } }
+        island.wantsDouble = { current?.key == "idle" && prefs.on("quick") }
+        island.doubleAction = { toggleTorch() }
         bubble.tapAction = { secondary()?.let(::openItem) }
         bubble.longAction = { secondary()?.let { expandedKey = it.key; poke(); render() } }
         IslandState.onChange = { render() }
@@ -66,6 +70,7 @@ class IslandController(
     fun destroy() {
         IslandState.onChange = null
         IslandState.onAlert = null
+        AudioViz.stop()
         main.removeCallbacksAndMessages(null)
     }
 
@@ -132,6 +137,8 @@ class IslandController(
                 Kind.TIMER, Kind.REC -> prefs.on("timers")
                 Kind.LIVE -> prefs.on("live")
                 Kind.NAV -> prefs.on("nav")
+                Kind.PROGRESS -> prefs.on("downloads")
+                Kind.TORCH -> prefs.on("quick")
             }
             if (on && list.none { it is Item.Act && it.a.kind == a.kind && it.a.pkg == a.pkg }) list.add(Item.Act(a))
         }
@@ -185,6 +192,7 @@ class IslandController(
         val incoming = items.firstOrNull { it is Item.Act && it.a.kind == Kind.INCOMING }
         val al = alert
         val exp = items.firstOrNull { it.key == expandedKey }
+        syncViz()
 
         val key: String
         val build: () -> Content
@@ -192,6 +200,7 @@ class IslandController(
             incoming != null -> { key = "e:${incoming.key}"; build = { Contents.expanded(env, incoming) } }
             al != null -> { env.bubble = false; key = "a:$alertSeq"; build = { Contents.alert(env, al, "a:$alertSeq") } }
             exp != null -> { key = "e:${exp.key}"; build = { Contents.expanded(env, exp) } }
+            quick -> { key = "q"; build = { Contents.quick(env, ::toggleTorch, ::toggleDnd, { quick = false; render(); openSettings() }) } }
             items.isNotEmpty() -> {
                 env.bubble = items.size > 1
                 key = Contents.compactKey(items[0]) + if (env.bubble) ":b" else ""
@@ -233,7 +242,7 @@ class IslandController(
     private fun onTap() {
         val k = current?.key ?: return
         when {
-            k == "idle" -> Unit
+            k == "idle" || k == "q" -> Unit
             k.startsWith("a:") -> { (alert as? Alert.Notif)?.let { open(it.intent, null) }; dismiss() }
             k.startsWith("e:") -> {
                 val it = itemFor(k.removePrefix("e:")) ?: return
@@ -247,7 +256,9 @@ class IslandController(
     private fun onLong() {
         val k = current?.key ?: return
         when {
-            k == "idle" -> openSettings()
+            k == "idle" -> if (prefs.on("quick")) { quick = true; poke(); render() } else openSettings()
+            k == "q" -> { quick = false; render() }
+            k.startsWith("a:") && (alert as? Alert.Notif)?.reply != null && prefs.on("reply") -> reply(alert as Alert.Notif)
             k.startsWith("c:") -> { expandedKey = items().firstOrNull()?.key; poke(); render() }
             else -> dismiss()
         }
@@ -257,12 +268,13 @@ class IslandController(
         main.removeCallbacks(endAlert)
         alert = null
         expandedKey = null
+        quick = false
         render()
     }
 
     private fun poke() {
         main.removeCallbacks(autoCollapse)
-        if (expandedKey != null) main.postDelayed(autoCollapse, 8000)
+        if (expandedKey != null || quick) main.postDelayed(autoCollapse, if (quick) 5000 else 8000)
     }
 
     private fun showAlert(a: Alert) {
@@ -271,28 +283,70 @@ class IslandController(
             is Alert.Charging, is Alert.LowBattery -> "battery"
             is Alert.Ringer -> "ringer"
             is Alert.Headphones -> "headphones"
+            is Alert.Unlock -> "unlock"
+            is Alert.Alarm -> "alarm"
+            is Alert.Dnd, is Alert.Torch -> "quick"
+            is Alert.Done -> if (a.app == ReplyActivity.SENT) "reply" else "downloads"
         }
         if (!prefs.on(feature)) return
         if (a is Alert.Notif && prefs.int(Prefs.N_STYLE) != 0) {
             // Estilo discreto: la isla no cambia; el mensaje sale pequeño debajo de la cámara.
             main.removeCallbacks(endBanner)
-            host.banner(a, { open(a.intent, null); endBanner.run() }, { endBanner.run() })
+            host.banner(a, { open(a.intent, null); endBanner.run() }, { endBanner.run() },
+                { if (a.reply != null && prefs.on("reply")) { endBanner.run(); reply(a) } })
             main.postDelayed(endBanner, prefs.notifSeconds * 1000L)
             return
         }
+        // El candado no tapa un aviso más importante que ya se esté viendo.
+        if (a is Alert.Unlock && (alert != null || items().any { it is Item.Act && it.a.kind == Kind.INCOMING })) return
         expandedKey = null
+        quick = false
         alert = a
         alertSeq++
         main.removeCallbacks(endAlert)
-        main.postDelayed(endAlert, if (a is Alert.Notif) prefs.notifSeconds * 1000L else 2600L)
+        main.postDelayed(endAlert, when (a) {
+            is Alert.Notif -> prefs.notifSeconds * 1000L
+            is Alert.Unlock -> 1500L
+            is Alert.Alarm -> 4500L
+            is Alert.Charging -> 3200L
+            else -> 2600L
+        })
         render()
     }
 
     private fun openItem(i: Item) {
         when (i) {
             is Item.Media -> open(i.m.intent, i.m.pkg)
-            is Item.Act -> open(i.a.intent, i.a.pkg)
+            is Item.Act -> if (i.a.kind == Kind.TORCH) toggleTorch() else open(i.a.intent, i.a.pkg)
         }
+    }
+
+    private fun toggleTorch() {
+        val on = Torch.toggle(ctx) ?: return
+        if (!on) showAlert(Alert.Torch(false))
+    }
+
+    private fun toggleDnd() {
+        if (!IslandNotificationService.toggleDnd()) openSettings()
+    }
+
+    /** Abre la caja para responder el mensaje sin salir de lo que estás haciendo. */
+    private fun reply(a: Alert.Notif) {
+        main.removeCallbacks(endAlert)
+        alert = null
+        render()
+        Reply.pending = a
+        runCatching {
+            ctx.startActivity(Intent(ctx, ReplyActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
+        }
+    }
+
+    /** Ecualizador real: solo escucha mientras suena música y lo tienes activado (con permiso). */
+    private fun syncViz() {
+        val want = prefs.on("visualizer") && IslandState.media?.playing == true &&
+            ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (want && !AudioViz.active) AudioViz.start() else if (!want && AudioViz.active) AudioViz.stop()
     }
 
     private fun open(pi: PendingIntent?, pkg: String?) {

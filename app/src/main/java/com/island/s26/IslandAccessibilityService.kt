@@ -53,7 +53,13 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
-                Intent.ACTION_POWER_CONNECTED -> IslandState.alert(Alert.Charging(batteryPct()))
+                Intent.ACTION_POWER_CONNECTED -> {
+                    IslandState.alert(Alert.Charging(batteryPct()))
+                    // De noche, después de la carga muestra la próxima alarma.
+                    val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                    if (h >= 20 || h < 5) NextAlarm.get(c)?.let { a -> main.postDelayed({ IslandState.alert(a) }, 3400) }
+                }
+                Intent.ACTION_USER_PRESENT -> IslandState.alert(Alert.Unlock)
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                     val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
@@ -161,6 +167,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
         val f = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
         }
@@ -169,6 +176,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         (getSystemService(AUDIO_SERVICE) as AudioManager).registerAudioDeviceCallback(audioCb, main)
         main.postDelayed({ audioReady = true }, 2000)
         applyOrientation()
+        Torch.register(this)
     }
 
     private fun overlayParams(touchable: Boolean) = WLP(
@@ -247,7 +255,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         ghost.run(c, absorb, prefs.int(Prefs.FLASH), prefs.int(Prefs.FLASH_SIZE))
     }
 
-    override fun banner(a: Alert.Notif?, tap: () -> Unit, dismiss: () -> Unit) {
+    override fun banner(a: Alert.Notif?, tap: () -> Unit, dismiss: () -> Unit, long: () -> Unit) {
         if (a == null || hiddenByLandscape) {
             banner.hide()
             setPadTouchable(bannerPad, lpBannerPad, false); update(bannerPad, lpBannerPad)
@@ -262,6 +270,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         banner.translationY = ty
         banner.tapAction = tap
         banner.dismissAction = dismiss
+        banner.longAction = long
         banner.onShown = {
             val sw = resources.displayMetrics.widthPixels
             lpBannerPad.x = ((sw - banner.width) / 2f + banner.translationX).toInt()
@@ -355,6 +364,7 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
     override fun onDestroy() {
         controller?.destroy()
+        Torch.unregister(this)
         runCatching { prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener) }
         runCatching { unregisterReceiver(receiver) }
         runCatching { (getSystemService(AUDIO_SERVICE) as AudioManager).unregisterAudioDeviceCallback(audioCb) }

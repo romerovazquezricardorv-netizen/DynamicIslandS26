@@ -28,6 +28,8 @@ class IslandController(
         fun ghost(color: Int, absorb: Boolean)
         /** Notificación discreta bajo la cámara (null = ocultar). */
         fun banner(a: Alert.Notif?, tap: () -> Unit, dismiss: () -> Unit, long: () -> Unit = {})
+        /** Acciones del sistema (captura, bloquear, panel de ajustes rápidos). */
+        fun globalAction(id: Int)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -200,12 +202,13 @@ class IslandController(
             incoming != null -> { key = "e:${incoming.key}"; build = { Contents.expanded(env, incoming) } }
             al != null -> { env.bubble = false; key = "a:$alertSeq"; build = { Contents.alert(env, al, "a:$alertSeq") } }
             exp != null -> { key = "e:${exp.key}"; build = { Contents.expanded(env, exp) } }
-            quick -> { key = "q"; build = { Contents.quick(env, ::toggleTorch, ::toggleDnd, { quick = false; render(); openSettings() }) } }
+            quick -> { key = "q"; build = { Contents.quick(env, tiles()) } }
             items.isNotEmpty() -> {
                 env.bubble = items.size > 1
                 key = Contents.compactKey(items[0]) + if (env.bubble) ":b" else ""
                 build = { Contents.compact(env, items[0], key) }
             }
+            locked && prefs.on("unlock") -> { key = "lock"; build = { Contents.locked(env) } }
             else -> { key = "idle"; build = { Contents.idle(env) } }
         }
 
@@ -297,6 +300,8 @@ class IslandController(
             main.postDelayed(endBanner, prefs.notifSeconds * 1000L)
             return
         }
+        // Con el panel abierto, los cambios que haces desde él no lo cierran.
+        if (quick && (a is Alert.Ringer || a is Alert.Dnd || a is Alert.Torch)) { poke(); render(); return }
         // El candado no tapa un aviso más importante que ya se esté viendo.
         if (a is Alert.Unlock && (alert != null || items().any { it is Item.Act && it.a.kind == Kind.INCOMING })) return
         expandedKey = null
@@ -319,6 +324,75 @@ class IslandController(
             is Item.Media -> open(i.m.intent, i.m.pkg)
             is Item.Act -> if (i.a.kind == Kind.TORCH) toggleTorch() else open(i.a.intent, i.a.pkg)
         }
+    }
+
+    /** Pantalla bloqueada: candado cerrado; al desbloquear se abre (como Face ID). */
+    private var locked = false
+    fun setLocked(l: Boolean) {
+        if (l == locked) return
+        locked = l
+        if (!l) showAlert(Alert.Unlock) else render()
+    }
+
+    private fun closePanel() { quick = false; render() }
+
+    private fun launch(i: Intent) {
+        closePanel()
+        runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    private fun audio() = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+
+    private fun tiles(): List<Contents.Tile> {
+        val am = audio()
+        return listOf(
+            Contents.Tile("Linterna", { R.drawable.ic_torch }, { Torch.on }, Col.YELLOW) { toggleTorch() },
+            Contents.Tile("No molestar", { R.drawable.ic_moon }, { IslandNotificationService.dndOn }, Col.PURPLE) { toggleDnd() },
+            Contents.Tile("Sonido", {
+                when (am.ringerMode) {
+                    android.media.AudioManager.RINGER_MODE_SILENT -> R.drawable.ic_bell_off
+                    android.media.AudioManager.RINGER_MODE_VIBRATE -> R.drawable.ic_vibrate
+                    else -> R.drawable.ic_bell
+                }
+            }, { am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL }, Col.ORANGE) { cycleRinger() },
+            Contents.Tile("Internet", { R.drawable.ic_wifi }, { false }, Col.BLUE) {
+                launch(Intent(if (android.os.Build.VERSION.SDK_INT >= 29) android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY else android.provider.Settings.ACTION_WIFI_SETTINGS))
+            },
+            Contents.Tile("Volumen", { R.drawable.ic_speaker }, { false }, Col.BLUE) {
+                closePanel()
+                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_SAME, android.media.AudioManager.FLAG_SHOW_UI)
+            },
+            Contents.Tile("Captura", { R.drawable.ic_screenshot }, { false }, Col.BLUE) {
+                // Primero se cierra el panel para que no salga en la captura.
+                closePanel()
+                main.postDelayed({ host.globalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT) }, 650)
+            },
+            Contents.Tile("Cámara", { R.drawable.ic_camera }, { false }, Col.BLUE) {
+                launch(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+            },
+            Contents.Tile("Bloquear", { R.drawable.ic_lock }, { false }, Col.BLUE) {
+                closePanel()
+                main.postDelayed({ host.globalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) }, 250)
+            },
+            Contents.Tile("Panel", { R.drawable.ic_grid }, { false }, Col.BLUE) {
+                closePanel()
+                host.globalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
+            },
+            Contents.Tile("Ajustes", { R.drawable.ic_settings }, { false }, Col.BLUE) { closePanel(); openSettings() },
+        )
+    }
+
+    /** Sonido → Vibración → Silencio → Sonido. */
+    private fun cycleRinger() {
+        val am = audio()
+        val next = when (am.ringerMode) {
+            android.media.AudioManager.RINGER_MODE_NORMAL -> android.media.AudioManager.RINGER_MODE_VIBRATE
+            android.media.AudioManager.RINGER_MODE_VIBRATE -> android.media.AudioManager.RINGER_MODE_SILENT
+            else -> android.media.AudioManager.RINGER_MODE_NORMAL
+        }
+        val ok = runCatching { am.ringerMode = next; true }.getOrDefault(false)
+        // Sin permiso para "Silencio": salta directamente a Sonido.
+        if (!ok) runCatching { am.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL }
     }
 
     private fun toggleTorch() {

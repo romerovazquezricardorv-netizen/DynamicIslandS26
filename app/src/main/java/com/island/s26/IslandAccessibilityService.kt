@@ -59,7 +59,9 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
                     val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
                     if (h >= 20 || h < 5) NextAlarm.get(c)?.let { a -> main.postDelayed({ IslandState.alert(a) }, 3400) }
                 }
-                Intent.ACTION_USER_PRESENT -> IslandState.alert(Alert.Unlock)
+                Intent.ACTION_USER_PRESENT -> unlocked()
+                Intent.ACTION_SCREEN_OFF -> { main.removeCallbacks(lockPoll); controller?.setLocked(true) }
+                Intent.ACTION_SCREEN_ON -> { pollUntil = SystemClock.elapsedRealtime() + 120_000; main.removeCallbacks(lockPoll); main.post(lockPoll) }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                     val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
@@ -78,6 +80,26 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
             }
         }
     }
+
+    /**
+     * Desbloqueo: Samsung no siempre manda el aviso del sistema (huella, Smart Lock, o si
+     * la pantalla se encendió antes de que se bloqueara), así que también se vigila el bloqueo.
+     */
+    private var pollUntil = 0L
+    private val lockPoll = object : Runnable {
+        override fun run() {
+            val km = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
+            if (!km.isKeyguardLocked) { unlocked(); return }
+            if (SystemClock.elapsedRealtime() < pollUntil) main.postDelayed(this, 200)
+        }
+    }
+
+    private fun unlocked() {
+        main.removeCallbacks(lockPoll)
+        controller?.setLocked(false)
+    }
+
+    override fun globalAction(id: Int) { performGlobalAction(id) }
 
     private val audioCb = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
@@ -168,6 +190,8 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         val f = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
         }
@@ -177,6 +201,11 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         main.postDelayed({ audioReady = true }, 2000)
         applyOrientation()
         Torch.register(this)
+        if ((getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked) {
+            controller?.setLocked(true)
+            pollUntil = SystemClock.elapsedRealtime() + 120_000
+            main.post(lockPoll)
+        }
     }
 
     private fun overlayParams(touchable: Boolean) = WLP(

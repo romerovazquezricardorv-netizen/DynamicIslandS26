@@ -41,7 +41,7 @@ micrófono (solo ecualizador, opcional) y ajustes de audio (botones de llamada).
 
 ## Gestos
 - **Tocar**: abre la app · **Mantener**: expande · **Deslizar arriba**: cierra
-- **Mantener la isla vacía**: panel rápido (linterna, No molestar, ajustes)
+- **Mantener la isla vacía**: panel rápido (linterna, No molestar, sonido, internet, volumen, captura, cámara, bloquear, ajustes)
 - **Doble toque en la isla vacía**: linterna
 - **Mantener un mensaje**: responder sin salir de la app
 - **Deslizar a izquierda/derecha**: cambia entre actividades (música, temporizador, pedidos…) con efecto de tarjetas; en modo expandido aparecen puntitos de página

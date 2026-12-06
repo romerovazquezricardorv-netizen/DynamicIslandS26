@@ -621,24 +621,44 @@ object Contents {
         return frame(e, key, icon, m.lead, m.lead, r, tw + e.dp(5) + m.lead, m.lead) {}
     }
 
-    /** Panel rápido (pulsación larga con la isla en reposo): linterna, No molestar y ajustes. */
-    fun quick(e: Env, torch: () -> Unit, dnd: () -> Unit, settings: () -> Unit): Content {
+    /** Un botón del panel rápido. */
+    class Tile(val label: String, val res: () -> Int, val on: () -> Boolean, val onColor: Int, val act: () -> Unit)
+
+    /** Panel rápido (pulsación larga con la isla en reposo): dos filas de accesos directos. */
+    fun quick(e: Env, tiles: List<Tile>): Content {
         val ctx = e.ctx
-        val r = ctx.row(Gravity.CENTER).apply { setPadding(e.dp(16), e.dp(4), e.dp(16), e.dp(4)) }
-        fun tile(res: Int, label: String, on: () -> Boolean, onColor: Int, act: () -> Unit): View {
-            val c = ctx.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
-            lateinit var b: ImageView
-            fun paint() { val o = on(); b.background = circleBg(if (o) onColor else Col.FILL); b.setColorFilter(if (o && onColor == Col.YELLOW) Color.BLACK else Color.WHITE) }
-            b = ctx.circleButton(res, Col.FILL, Color.WHITE, 50, 13) { act(); e.poke(); b.postDelayed({ paint() }, 250) }
-            paint()
-            c.addView(b)
-            c.addView(ctx.label(11f, Col.LIGHT).apply { text = label; gravity = Gravity.CENTER }, lp(-2, -2).apply { topMargin = e.dp(5) })
-            return c
+        val grid = ctx.column().apply { setPadding(e.dp(10), e.dp(14), e.dp(10), e.dp(8)) }
+        val perRow = 5
+        val refresh = ArrayList<() -> Unit>()
+        tiles.chunked(perRow).forEachIndexed { ri, chunk ->
+            val r = ctx.row(Gravity.CENTER)
+            for (t in chunk) {
+                val c = ctx.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
+                lateinit var b: ImageView
+                fun paint() {
+                    val o = t.on()
+                    b.setRes(t.res())
+                    b.background = circleBg(if (o) t.onColor else Col.FILL)
+                    b.setColorFilter(if (o && t.onColor == Col.YELLOW) Color.BLACK else Color.WHITE)
+                }
+                b = ctx.circleButton(t.res(), Col.FILL, Color.WHITE, 46, 12) { t.act(); e.poke(); b.postDelayed({ paint() }, 250) }
+                paint()
+                refresh.add(::paint)
+                c.addView(b)
+                c.addView(ctx.label(10f, Col.LIGHT).apply { text = t.label; gravity = Gravity.CENTER; maxLines = 1 }, lp(-2, -2).apply { topMargin = e.dp(4) })
+                r.addView(c, lp(0, -2, 1f))
+            }
+            repeat(perRow - chunk.size) { r.addView(View(ctx), lp(0, 1, 1f)) }
+            grid.addView(r, lp(-1, -2).apply { if (ri > 0) topMargin = e.dp(10) })
         }
-        r.addView(tile(R.drawable.ic_torch, "Linterna", { Torch.on }, Col.YELLOW, torch), lp(0, -2, 1f))
-        r.addView(tile(R.drawable.ic_moon, "No molestar", { IslandNotificationService.dndOn }, Col.PURPLE, dnd), lp(0, -2, 1f))
-        r.addView(tile(R.drawable.ic_settings, "Ajustes", { false }, Col.FILL, settings), lp(0, -2, 1f))
-        return Content("q", r, minOf(e.expW, e.dp(300)), e.dp(96))
+        val rows = (tiles.size + perRow - 1) / perRow
+        return Content("q", grid, minOf(e.expW, e.dp(340)), e.dp(22 + rows * 72 + (rows - 1) * 10)) { refresh.forEach { it() } }
+    }
+
+    /** Pantalla bloqueada: candado cerrado (se abre al desbloquear). */
+    fun locked(e: Env): Content {
+        val m = M(e)
+        return frame(e, "lock", LockView(e.ctx), m.lead, m.lead, View(e.ctx), m.lead, m.lead) {}
     }
 
     private fun ringer(e: Env, key: String, mode: Int): Content {

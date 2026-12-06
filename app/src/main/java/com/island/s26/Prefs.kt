@@ -79,7 +79,7 @@ class Prefs(ctx: Context) {
             Feature("hideLandscape", "Ocultar en horizontal (vídeos, juegos)"),
             Feature("reply", "Responder mensajes desde la isla (mantén pulsado)"),
             Feature("quick", "Doble toque: linterna · Mantener: panel rápido"),
-            Feature("unlock", "Animación al desbloquear"),
+            Feature("unlock", "Candado al bloquear y desbloquear (Face ID)"),
             Feature("alarm", "Próxima alarma al cargar de noche"),
             Feature("downloads", "Descargas y progreso"),
             Feature("visualizer", "Ecualizador real (usa el micrófono)", def = false),

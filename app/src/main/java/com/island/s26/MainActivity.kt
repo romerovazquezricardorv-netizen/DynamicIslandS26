@@ -116,7 +116,7 @@ class MainActivity : Activity() {
                 toggle(this, f)
             }
         }
-        footer(root, "Responder: mantén pulsado un mensaje (si la app ofrece \"Responder\"). Linterna: doble toque en la isla vacía; mantenla pulsada para el panel rápido con No molestar. El ecualizador real pide permiso de micrófono solo para leer el ritmo de la música que suena; no graba ni guarda nada. Las letras se buscan en lrclib.net enviando solo el título, artista y duración de la canción.")
+        footer(root, "Responder: mantén pulsado un mensaje (si la app ofrece \"Responder\"). Linterna: doble toque en la isla vacía; mantenla pulsada para el panel rápido (No molestar, sonido, internet, volumen, captura, cámara, bloquear…). El ecualizador real pide permiso de micrófono solo para leer el ritmo de la música que suena; no graba ni guarda nada. Las letras se buscan en lrclib.net enviando solo el título, artista y duración de la canción.")
 
         section(root, "Notificaciones")
         card(root).apply {

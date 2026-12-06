@@ -233,57 +233,94 @@ class RingView(ctx: Context) : View(ctx) {
     }
 }
 
-/** Candado que se abre (al desbloquear el teléfono), como Face ID. */
+/**
+ * Candado como Face ID. Al encender la pantalla ya empieza la transición: el arco se
+ * despega un poco y "respira" con un halo blanco (esperando la huella o la cara). Al
+ * reconocerte, sigue desde ese punto sin cortes: sube, gira y se pone verde.
+ */
 class LockView(ctx: Context) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     var opened = false
         private set
-    private var open = 0f
+    /** Cuánto se ha despegado el arco (0..1). */
+    private var lift = 0f
+    /** Giro del arco y paso a verde (0..1). */
+    private var turn = 0f
     private var glow = 0f
+    private var halo = 0f
     var color = Color.WHITE
+    private var waiting: android.animation.Animator? = null
+
+    private fun anim(from: Float, to: Float, ms: Long, interp: android.animation.TimeInterpolator, f: (Float) -> Unit) =
+        android.animation.ValueAnimator.ofFloat(from, to).apply {
+            duration = ms; interpolator = interp
+            addUpdateListener { f(it.animatedValue as Float); invalidate() }
+        }
+
+    /** Pantalla encendida y aún bloqueada: el candado empieza a abrirse y espera. */
+    fun anticipate() {
+        if (opened || waiting != null) return
+        val ease = android.view.animation.PathInterpolator(0.3f, 0f, 0.2f, 1f)
+        val start = anim(lift, 0.28f, 420, ease) { lift = it; halo = it / 0.28f * 0.55f }
+        val breathe = anim(0.28f, 0.18f, 900, android.view.animation.PathInterpolator(0.45f, 0f, 0.55f, 1f)) {
+            lift = it; halo = 0.3f + (it - 0.18f) / 0.1f * 0.25f
+        }.apply { repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE }
+        waiting = android.animation.AnimatorSet().apply { playSequentially(start, breathe); start() }
+    }
+
+    /** Pantalla apagada: vuelve a cerrado. */
+    fun relax() {
+        waiting?.cancel(); waiting = null
+        if (opened) return
+        lift = 0f; halo = 0f; invalidate()
+    }
 
     fun play() {
         if (opened) return
         opened = true
-        android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 520
-            interpolator = android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
-            addUpdateListener {
-                val f = it.animatedValue as Float
-                open = f
-                glow = if (f < 0.5f) f * 2 else 2 - f * 2
-                invalidate()
-            }
-            start()
-        }
+        waiting?.cancel(); waiting = null
+        val from = lift; val h0 = halo
+        anim(0f, 1f, 460, android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f)) { f ->
+            lift = from + (1f - from) * f
+            turn = f
+            halo = h0 * (1f - f)
+            glow = if (f < 0.45f) f / 0.45f else (1f - f) / 0.55f
+        }.start()
     }
+
+    override fun onDetachedFromWindow() { waiting?.cancel(); waiting = null; super.onDetachedFromWindow() }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         val bw = w * 0.62f; val bh = h * 0.42f
         val bl = (w - bw) / 2; val bt = h * 0.5f
-        // Brillo detrás del candado al abrirse.
+        p.style = Paint.Style.FILL
+        // Halo blanco suave mientras espera la huella o la cara.
+        if (halo > 0.01f) {
+            p.shader = android.graphics.RadialGradient(w / 2, h * 0.55f, w * 0.62f, intArrayOf(Color.argb((halo * 70).toInt(), 255, 255, 255), 0x00FFFFFF), null, android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(w / 2, h * 0.55f, w * 0.62f, p)
+            p.shader = null
+        }
+        // Destello verde al abrirse.
         if (glow > 0f) {
-            p.style = Paint.Style.FILL
-            p.shader = android.graphics.RadialGradient(w / 2, h * 0.6f, w * 0.6f, intArrayOf(Color.argb((glow * 140).toInt(), 0x34, 0xC7, 0x59), 0x0034C759), null, android.graphics.Shader.TileMode.CLAMP)
+            p.shader = android.graphics.RadialGradient(w / 2, h * 0.6f, w * 0.6f, intArrayOf(Color.argb((glow * 150).toInt(), 0x34, 0xC7, 0x59), 0x0034C759), null, android.graphics.Shader.TileMode.CLAMP)
             c.drawCircle(w / 2, h * 0.6f, w * 0.6f, p)
             p.shader = null
         }
-        val col = blendTo(color, Col.GREEN, open)
+        val col = blendTo(color, Col.GREEN, turn)
         // Cuerpo.
-        p.style = Paint.Style.FILL; p.color = col
+        p.color = col
         c.drawRoundRect(bl, bt, bl + bw, bt + bh, bh * 0.22f, bh * 0.22f, p)
-        // Arco: sube y gira desde la izquierda al abrirse.
+        // Arco: se despega, sube y gira desde la izquierda.
         p.style = Paint.Style.STROKE; p.strokeWidth = w * 0.1f; p.strokeCap = Paint.Cap.ROUND
         val aw = bw * 0.62f
-        val lift = h * 0.12f * open
         c.save()
-        c.translate(0f, -lift)
-        c.rotate(-28f * open, bl + bw / 2 - aw / 2, bt)
+        c.translate(0f, -h * 0.12f * lift)
+        c.rotate(-28f * turn, bl + bw / 2 - aw / 2, bt)
         val top = bt - h * 0.32f
         c.drawArc(w / 2 - aw / 2, top, w / 2 + aw / 2, top + aw, 180f, 180f, false, p)
         c.drawLine(w / 2 - aw / 2, top + aw / 2, w / 2 - aw / 2, bt, p)
-        c.drawLine(w / 2 + aw / 2, top + aw / 2, w / 2 + aw / 2, bt - h * 0.06f * open, p)
+        c.drawLine(w / 2 + aw / 2, top + aw / 2, w / 2 + aw / 2, bt - h * 0.06f * turn, p)
         c.restore()
     }
 

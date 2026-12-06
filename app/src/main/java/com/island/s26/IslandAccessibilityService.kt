@@ -60,8 +60,9 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
                     if (h >= 20 || h < 5) NextAlarm.get(c)?.let { a -> main.postDelayed({ IslandState.alert(a) }, 3400) }
                 }
                 Intent.ACTION_USER_PRESENT -> unlocked()
-                Intent.ACTION_SCREEN_OFF -> { main.removeCallbacks(lockPoll); controller?.setLocked(true) }
-                Intent.ACTION_SCREEN_ON -> { pollUntil = SystemClock.elapsedRealtime() + 120_000; main.removeCallbacks(lockPoll); main.post(lockPoll) }
+                Intent.ACTION_SCREEN_OFF -> { main.removeCallbacks(lockPoll); controller?.setLocked(true); controller?.setScreen(false) }
+                Intent.ACTION_SCREEN_ON -> {
+                    controller?.setScreen(true); pollUntil = SystemClock.elapsedRealtime() + 120_000; main.removeCallbacks(lockPoll); main.post(lockPoll) }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                     val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)

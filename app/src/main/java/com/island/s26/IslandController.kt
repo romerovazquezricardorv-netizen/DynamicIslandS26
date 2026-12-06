@@ -331,14 +331,22 @@ class IslandController(
     /** El candado que ya se ve se abre ahí mismo (sin cambiar de vista), en cuanto se reconoce la huella o la cara. */
     private var unlocking = false
     private val endUnlock = Runnable { unlocking = false; render() }
+    private fun lockView(): LockView? = (current?.takeIf { it.key == "lock" }?.view as? android.view.ViewGroup)?.let { g ->
+        (0 until g.childCount).map { g.getChildAt(it) }.firstOrNull { it is LockView } as? LockView
+    }
+
+    /** Pantalla encendida/apagada con el teléfono bloqueado: el candado empieza (o deja) la transición. */
+    fun setScreen(on: Boolean) {
+        if (!locked) return
+        if (on) lockView()?.anticipate() else lockView()?.relax()
+    }
+
     fun setLocked(l: Boolean) {
         if (l == locked) return
         locked = l
         main.removeCallbacks(endUnlock)
         if (l) { unlocking = false; render(); return }
-        val lock = (current?.takeIf { it.key == "lock" }?.view as? android.view.ViewGroup)?.let { g ->
-            (0 until g.childCount).map { g.getChildAt(it) }.firstOrNull { it is LockView } as? LockView
-        }
+        val lock = lockView()
         if (lock != null) {
             unlocking = true
             lock.play()

@@ -658,7 +658,10 @@ object Contents {
     /** Pantalla bloqueada: candado cerrado (se abre al desbloquear). */
     fun locked(e: Env): Content {
         val m = M(e)
-        return frame(e, "lock", LockView(e.ctx), m.lead, m.lead, View(e.ctx), m.lead, m.lead) {}
+        val lock = LockView(e.ctx)
+        // Si la pantalla ya está encendida, el candado empieza a abrirse esperando la huella o la cara.
+        lock.post { if ((e.ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive) lock.anticipate() }
+        return frame(e, "lock", lock, m.lead, m.lead, View(e.ctx), m.lead, m.lead) {}
     }
 
     private fun ringer(e: Env, key: String, mode: Int): Content {

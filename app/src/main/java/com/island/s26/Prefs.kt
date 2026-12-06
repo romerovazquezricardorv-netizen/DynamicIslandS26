@@ -7,6 +7,15 @@ import android.content.SharedPreferences
 class Prefs(ctx: Context) {
     val sp: SharedPreferences = ctx.getSharedPreferences("island2", Context.MODE_PRIVATE)
 
+    init {
+        // Una vez: los mensajes pasan a ser más alargados.
+        if (!sp.contains("migW1")) {
+            val e = sp.edit().putBoolean("migW1", true)
+            if (sp.contains(N_W)) e.putInt(N_W, (sp.getInt(N_W, 250) + 60).coerceAtMost(400))
+            e.apply()
+        }
+    }
+
     fun int(k: String): Int = sp.getInt(k, INTS[k] ?: 0)
     fun setInt(k: String, v: Int) = sp.edit().putInt(k, v).apply()
     fun on(k: String): Boolean = sp.getBoolean(k, FEATURES.firstOrNull { it.key == k }?.def ?: true)
@@ -59,7 +68,7 @@ class Prefs(ctx: Context) {
         const val EDGE = "edgeMargin"     // margen lateral libre para la hora y los iconos (dp)
         const val BLOCKED = "blocked"
         val ACCENTS = listOf(0, 0xFFFFFFFF.toInt(), 0xFF0A84FF.toInt(), 0xFF30D158.toInt(), 0xFFBF5AF2.toInt(), 0xFFFF375F.toInt(), 0xFFFF9F0A.toInt())
-        val INTS = mapOf(EDGE to 74, FLASH to 0, FLASH_SIZE to 26, FLASH_COLOR to 0, SPEED to 1, N_STYLE to 1, N_Y to 6, N_X to 0, N_W to 250, N_TEXT to 12, N_ALPHA to 88, W to 90, H to 28, AW to 90, AH to 28, X to 0, Y to 0, SECS to 4, ACCENT to 0)
+        val INTS = mapOf(EDGE to 74, FLASH to 0, FLASH_SIZE to 26, FLASH_COLOR to 0, SPEED to 1, N_STYLE to 1, N_Y to 6, N_X to 0, N_W to 320, N_TEXT to 12, N_ALPHA to 88, W to 90, H to 28, AW to 90, AH to 28, X to 0, Y to 0, SECS to 4, ACCENT to 0)
 
         val FEATURES = listOf(
             Feature("notifs", "Notificaciones"),
@@ -79,11 +88,8 @@ class Prefs(ctx: Context) {
             Feature("hideLandscape", "Ocultar en horizontal (vídeos, juegos)"),
             Feature("reply", "Responder mensajes desde la isla (mantén pulsado)"),
             Feature("quick", "Doble toque: linterna · Mantener: panel rápido"),
-            Feature("unlock", "Candado al bloquear y desbloquear (Face ID)"),
             Feature("alarm", "Próxima alarma al cargar de noche"),
             Feature("downloads", "Descargas y progreso"),
-            Feature("visualizer", "Ecualizador real (usa el micrófono)", def = false),
-            Feature("lyrics", "Letras de canciones (usa internet)", def = false),
         )
     }
 }

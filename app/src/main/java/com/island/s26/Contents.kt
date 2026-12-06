@@ -208,7 +208,7 @@ object Contents {
     /** Reproductor como el de One UI (Now Bar / panel de Samsung): carátula de fondo, onda y salida de audio. */
     private fun expMediaSamsung(e: Env): Content {
         val ctx = e.ctx
-        val h = e.dp(if (e.prefs.on("lyrics")) 238 else 212)
+        val h = e.dp(212)
         val root = FrameLayout(ctx)
         val bg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         if (android.os.Build.VERSION.SDK_INT >= 31)
@@ -250,8 +250,6 @@ object Contents {
         val art = artView(ctx, e.dp(10).toFloat())
         mid.addView(art, lp(e.dp(50), e.dp(50)).apply { marginStart = e.dp(12) })
         col.addView(mid, lp(-1, -2).apply { topMargin = e.dp(12) })
-        val lyric = lyricLabel(e)
-        if (e.prefs.on("lyrics")) col.addView(lyric, lp(-1, -2).apply { topMargin = e.dp(6) })
 
         // Barra ondulada + tiempos.
         val seek = SeekView(ctx).apply { wavy = true }
@@ -290,7 +288,6 @@ object Contents {
                 if (appIcon.tag !== ic) { appIcon.tag = ic; appIcon.setImageDrawable(ic) }
                 if (title.text != md.title) title.text = md.title
                 if (artist.text != md.artist) artist.text = md.artist
-                showLyric(e, lyric, md)
                 seek.color = e.prefs.accent(Color.WHITE)
                 seek.playing = md.playing
                 play.setRes(if (md.playing) R.drawable.ic_pause else R.drawable.ic_play)
@@ -326,8 +323,6 @@ object Contents {
         val wave = WaveView(ctx)
         top.addView(wave, lp(e.dp(26), e.dp(22)).apply { marginStart = e.dp(10) })
         col.addView(top)
-        val lyric = lyricLabel(e)
-        if (e.prefs.on("lyrics")) col.addView(lyric, lp(-1, -2).apply { topMargin = e.dp(10) })
 
         val prog = ctx.row()
         val pos = ctx.label(11f, Col.GRAY).apply { tabular() }
@@ -361,7 +356,6 @@ object Contents {
                 setArt(art, md)
                 if (title.text != md.title) title.text = md.title
                 if (artist.text != md.artist) artist.text = md.artist
-                showLyric(e, lyric, md)
                 wave.color = e.prefs.accent(md.color)
                 seek.color = e.prefs.accent(Color.WHITE)
                 wave.playing = md.playing
@@ -376,24 +370,7 @@ object Contents {
             Unit
         }
         bind()
-        return Content("e:media", col, e.expW, e.dp(if (e.prefs.on("lyrics")) 232 else 204), bind)
-    }
-
-    private fun lyricLabel(e: Env) = e.ctx.label(15f, bold = true).apply {
-        maxLines = 2; ellipsize = TextUtils.TruncateAt.END; text = ""
-    }
-
-    /** Letra de la línea que suena (cambia con un fundido suave). */
-    private fun showLyric(e: Env, v: TextView, md: MediaInfo) {
-        if (!e.prefs.on("lyrics")) return
-        val line = Lyrics.line(md.title, md.artist, md.duration, md.currentPos()) ?: ""
-        v.setTextColor(e.prefs.accent(if (md.color == Color.WHITE) Col.LIGHT else md.color))
-        if (v.text.toString() == line) return
-        v.animate().cancel()
-        v.animate().alpha(0f).translationY(-e.dp(4).toFloat()).setDuration(140).withEndAction {
-            v.text = line; v.translationY = e.dp(4).toFloat()
-            v.animate().alpha(1f).translationY(0f).setDuration(220).start()
-        }.start()
+        return Content("e:media", col, e.expW, e.dp(204), bind)
     }
 
     private fun avatarView(e: Env) = ImageView(e.ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; ovalClip() }
@@ -519,7 +496,6 @@ object Contents {
     fun alert(e: Env, a: Alert, key: String): Content = when (a) {
         is Alert.Notif -> notifCard(e, a, key)
         is Alert.Charging -> charging(e, key, a.pct)
-        is Alert.Unlock -> unlock(e, key)
         is Alert.Alarm -> wide(e, key, R.drawable.ic_alarm, Col.ORANGE, a.time, a.inText, Col.ORANGE)
         is Alert.Dnd -> pill(e, key, R.drawable.ic_moon, Col.PURPLE, "No molestar", if (a.on) "Sí" else "No", if (a.on) Col.PURPLE else Col.GRAY)
         is Alert.Torch -> pill(e, key, R.drawable.ic_torch, if (a.on) Col.YELLOW else Col.FILL, "Linterna", if (a.on) "Sí" else "No", if (a.on) Col.YELLOW else Col.GRAY)
@@ -562,14 +538,6 @@ object Contents {
         bolt.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(120).setDuration(420)
             .setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
         return frame(e, key, l, m.lead + e.dp(3) + lw, m.h, right, pw + e.dp(5) + bw, m.h) {}
-    }
-
-    /** Al desbloquear: el candado se abre con un destello verde. */
-    private fun unlock(e: Env, key: String): Content {
-        val m = M(e)
-        val lock = LockView(e.ctx)
-        lock.play()
-        return frame(e, key, lock, m.lead, m.lead, View(e.ctx), m.lead, m.lead) {}
     }
 
     /** Píldora con icono de color a la izquierda y texto/estado a la derecha. */
@@ -653,15 +621,6 @@ object Contents {
         }
         val rows = (tiles.size + perRow - 1) / perRow
         return Content("q", grid, minOf(e.expW, e.dp(340)), e.dp(22 + rows * 72 + (rows - 1) * 10)) { refresh.forEach { it() } }
-    }
-
-    /** Pantalla bloqueada: candado cerrado (se abre al desbloquear). */
-    fun locked(e: Env): Content {
-        val m = M(e)
-        val lock = LockView(e.ctx)
-        // Si la pantalla ya está encendida, el candado empieza a abrirse esperando la huella o la cara.
-        lock.post { if ((e.ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive) lock.anticipate() }
-        return frame(e, "lock", lock, m.lead, m.lead, View(e.ctx), m.lead, m.lead) {}
     }
 
     private fun ringer(e: Env, key: String, mode: Int): Content {

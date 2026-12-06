@@ -14,10 +14,6 @@
     </queries>
 
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Solo para buscar letras de canciones (lrclib.net) -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Ecualizador real: lee el ritmo de la música que suena (no graba) -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Botones de silenciar micrófono / altavoz en llamadas -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 

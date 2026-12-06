@@ -59,10 +59,6 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
                     val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
                     if (h >= 20 || h < 5) NextAlarm.get(c)?.let { a -> main.postDelayed({ IslandState.alert(a) }, 3400) }
                 }
-                Intent.ACTION_USER_PRESENT -> unlocked()
-                Intent.ACTION_SCREEN_OFF -> { main.removeCallbacks(lockPoll); controller?.setLocked(true); controller?.setScreen(false) }
-                Intent.ACTION_SCREEN_ON -> {
-                    controller?.setScreen(true); pollUntil = SystemClock.elapsedRealtime() + 120_000; main.removeCallbacks(lockPoll); main.post(lockPoll) }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                     val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
@@ -80,27 +76,6 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
                 }
             }
         }
-    }
-
-    /**
-     * Desbloqueo: Samsung no siempre manda el aviso del sistema (huella, Smart Lock, o si
-     * la pantalla se encendió antes de que se bloqueara), así que también se vigila el bloqueo.
-     */
-    private var pollUntil = 0L
-    private val lockPoll = object : Runnable {
-        override fun run() {
-            val km = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
-            // isDeviceLocked cambia en cuanto la huella o la cara se reconocen, antes de que
-            // termine la animación de Samsung: así el candado se abre a la vez.
-            if (!km.isDeviceLocked || !km.isKeyguardLocked) { unlocked(); return }
-            val now = SystemClock.elapsedRealtime()
-            if (now < pollUntil) main.postDelayed(this, if (pollUntil - now > 110_000) 40L else 150L)
-        }
-    }
-
-    private fun unlocked() {
-        main.removeCallbacks(lockPoll)
-        controller?.setLocked(false)
     }
 
     override fun globalAction(id: Int) { performGlobalAction(id) }
@@ -193,9 +168,6 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
 
         val f = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
-            addAction(Intent.ACTION_USER_PRESENT)
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
         }
@@ -205,11 +177,6 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
         main.postDelayed({ audioReady = true }, 2000)
         applyOrientation()
         Torch.register(this)
-        if ((getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked) {
-            controller?.setLocked(true)
-            pollUntil = SystemClock.elapsedRealtime() + 120_000
-            main.post(lockPoll)
-        }
     }
 
     private fun overlayParams(touchable: Boolean) = WLP(
@@ -313,7 +280,12 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
             setPadTouchable(bannerPad, lpBannerPad, true)
             update(bannerPad, lpBannerPad)
         }
-        banner.show(a, prefs.int(Prefs.N_STYLE), prefs.int(Prefs.N_TEXT).toFloat(), prefs.int(Prefs.N_ALPHA))
+        // El aviso sale de la isla: la isla se hincha un poco al "soltarlo".
+        island.pulse(0.35f, 520)
+        val iw = islandRect.width().takeIf { it > 1f } ?: dp(prefs.width).toFloat()
+        val ih = islandRect.height().takeIf { it > 1f } ?: dp(prefs.height).toFloat()
+        banner.show(a, prefs.int(Prefs.N_STYLE), prefs.int(Prefs.N_TEXT).toFloat(), prefs.int(Prefs.N_ALPHA),
+            islandDy = baseH / 2f - ty, islandW = iw, islandH = ih)
     }
 
     private fun placeBubble(visible: Boolean, offsetFromCenter: Int, force: Boolean) {

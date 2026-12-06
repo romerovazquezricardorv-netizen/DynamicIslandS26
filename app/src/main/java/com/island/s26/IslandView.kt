@@ -548,44 +548,132 @@ class BannerView(ctx: Context) : FrameLayout(ctx) {
 
     init { alpha = 0f; visibility = GONE; clipToPadding = false }
 
-    fun show(a: Alert.Notif, style: Int, textSp: Float, bgAlpha: Int) {
+    /** Dónde está la isla respecto al aviso (para salir de ella y volver a ella). */
+    private var fromDy = 0f
+    private var fromW = 0f
+    private var fromH = 0f
+    private var anim: android.animation.ValueAnimator? = null
+    private var restY = 0f
+    private var pending: (() -> Unit)? = null
+
+    /**
+     * Sale de la isla: empieza con su forma (estrecho, negro, a la altura de la cámara),
+     * baja flotando y se estira hasta el aviso alargado. Si ya hay uno, el anterior
+     * vuelve a la isla y sale el nuevo.
+     */
+    fun show(a: Alert.Notif, style: Int, textSp: Float, bgAlpha: Int, islandDy: Float, islandW: Float, islandH: Float) {
+        fromDy = islandDy; fromW = islandW; fromH = islandH
+        if (showing) {
+            pending = { build(a, style, textSp, bgAlpha) }
+            retract(fast = true)
+            return
+        }
+        build(a, style, textSp, bgAlpha)
+    }
+
+    private fun build(a: Alert.Notif, style: Int, textSp: Float, bgAlpha: Int) {
         removeAllViews()
         val d = context.resources.displayMetrics.density
-        val iconSize = (textSp * 2.3f * d).toInt()
-        val row = context.row().apply { setPadding((8 * d).toInt(), (5 * d).toInt(), (12 * d).toInt(), (5 * d).toInt()) }
+        val iconSize = (textSp * 2.6f * d).toInt()
+        val row = context.row().apply { setPadding((9 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt()) }
         val icon = android.widget.ImageView(context).apply {
             setImageDrawable(a.icon); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; ovalClip()
         }
-        row.addView(icon, android.widget.LinearLayout.LayoutParams(iconSize, iconSize).apply { marginEnd = (8 * d).toInt() })
+        row.addView(icon, android.widget.LinearLayout.LayoutParams(iconSize, iconSize).apply { marginEnd = (10 * d).toInt() })
         val col = context.column()
         val shadow = style == 2
         fun txt(t: String, sp: Float, bold: Boolean, color: Int) = context.label(sp, color, bold).apply {
             text = t; if (shadow) setShadowLayer(4 * d, 0f, 1 * d, 0xCC000000.toInt())
         }
-        col.addView(txt(a.title, textSp + 0.5f, true, Color.WHITE))
+        val head = context.row()
+        head.addView(txt(a.title, textSp + 0.5f, true, Color.WHITE), android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(txt(a.app, textSp - 1.5f, false, if (shadow) Color.WHITE else Col.GRAY).apply { maxLines = 1 },
+            android.widget.LinearLayout.LayoutParams(-2, -2).apply { marginStart = (8 * d).toInt() })
+        col.addView(head)
         if (a.text.isNotBlank()) col.addView(txt(a.text, textSp, false, if (shadow) Color.WHITE else 0xFFD1D1D6.toInt()))
         row.addView(col, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
-        background = if (style == 2) null else roundBg(Color.argb(bgAlpha * 255 / 100, 0, 0, 0), 100 * d)
+        background = if (style == 2) null else roundBg(Color.argb(bgAlpha * 255 / 100, 0, 0, 0), 22 * d)
         addView(row, LayoutParams(-1, -2))
         showing = true
         visibility = VISIBLE
-        animate().cancel()
-        // Sale "de la cámara": baja un poco y se enfoca.
-        alpha = 0f; scaleX = 0.86f; scaleY = 0.86f; translationY -= 8 * d
-        pivotY = 0f
-        animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(translationY + 8 * d).setDuration(380)
-            .setInterpolator(EASE).withEndAction { }.start()
-        post { onShown() }
+        alpha = 0f
+        // Se mide primero para saber de qué tamaño parte desde la isla.
+        post {
+            onShown()
+            restY = translationY
+            pivotX = width / 2f; pivotY = 0f
+            val sx0 = (fromW / width.coerceAtLeast(1)).coerceIn(0.15f, 1f)
+            val sy0 = (fromH / height.coerceAtLeast(1)).coerceIn(0.15f, 1f)
+            val dy0 = fromDy - fromH / 2f
+            row.alpha = 0f
+            anim?.cancel()
+            anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 560
+                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+                addUpdateListener {
+                    val t = it.animatedValue as Float
+                    scaleX = sx0 + (1f - sx0) * t
+                    scaleY = sy0 + (1f - sy0) * t
+                    translationY = restY + dy0 * (1f - t)
+                    alpha = (t * 4f).coerceAtMost(1f)
+                    row.alpha = ((t - 0.35f) / 0.5f).coerceIn(0f, 1f)
+                }
+                start()
+            }
+            // Flota suavemente bajo la isla mientras se ve.
+            postDelayed(floatLoop, 600)
+        }
+    }
+
+    private val floatLoop = object : Runnable {
+        override fun run() {
+            if (!showing || anim?.isRunning == true) return
+            val d = context.resources.displayMetrics.density
+            animate().translationY(restY + 1.5f * d).setDuration(1400).setInterpolator(EASE).withEndAction {
+                if (showing) animate().translationY(restY).setDuration(1400).setInterpolator(EASE).withEndAction { postDelayed(this, 0) }.start()
+            }.start()
+        }
     }
 
     fun hide() {
         if (!showing) return
+        pending = null
+        retract(fast = false)
+    }
+
+    /** Vuelve a la isla: se encoge hacia arriba con su forma y se funde dentro. */
+    private fun retract(fast: Boolean) {
         showing = false
-        val d = context.resources.displayMetrics.density
-        val ty = translationY
+        removeCallbacks(floatLoop)
         animate().cancel()
-        animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).translationY(ty - 8 * d).setDuration(260).setInterpolator(EASE)
-            .withEndAction { visibility = GONE; translationY = ty; removeAllViews() }.start()
+        anim?.cancel()
+        val row = if (childCount > 0) getChildAt(0) else null
+        val sx1 = (fromW / width.coerceAtLeast(1)).coerceIn(0.15f, 1f)
+        val sy1 = (fromH / height.coerceAtLeast(1)).coerceIn(0.15f, 1f)
+        val dy1 = fromDy - fromH / 2f
+        val y0 = translationY; val sx0 = scaleX; val sy0 = scaleY
+        anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = if (fast) 240 else 380
+            interpolator = PathInterpolator(0.5f, 0f, 0.75f, 0.6f)
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                scaleX = sx0 + (sx1 - sx0) * t
+                scaleY = sy0 + (sy1 - sy0) * t
+                translationY = y0 + (restY + dy1 - y0) * t
+                row?.alpha = (1f - t * 2.2f).coerceAtLeast(0f)
+                alpha = if (t > 0.75f) (1f - t) / 0.25f else 1f
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(an: android.animation.Animator) {
+                    if (anim !== an) return
+                    translationY = restY; scaleX = 1f; scaleY = 1f
+                    removeAllViews()
+                    val next = pending; pending = null
+                    if (next != null) next() else visibility = GONE
+                }
+            })
+            start()
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")

@@ -72,7 +72,6 @@ class IslandController(
     fun destroy() {
         IslandState.onChange = null
         IslandState.onAlert = null
-        AudioViz.stop()
         main.removeCallbacksAndMessages(null)
     }
 
@@ -85,7 +84,7 @@ class IslandController(
         if (pkg == foreground) return
         val old = foreground
         val locked = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
-        val fx = prefs.on("suction") && !locked && !hidden && alert == null && expandedKey == null
+        val fx = prefs.on("suction") && !isLocked() && !hidden && alert == null && expandedKey == null
         val raw = if (fx) itemsRaw() else emptyList()
         // Abrir una app que tiene actividad en la isla: sale de la isla.
         val opening = raw.firstOrNull { pkgOf(it) == pkg }
@@ -152,7 +151,7 @@ class IslandController(
         }
         val fg = foreground
         val locked = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
-        if (!ignoreForeground && fg != null && !locked && prefs.on("hideForeground")) {
+        if (!ignoreForeground && fg != null && !isLocked() && prefs.on("hideForeground")) {
             list.removeAll { i ->
                 val pkg = when (i) { is Item.Media -> i.m.pkg; is Item.Act -> i.a.pkg }
                 pkg == fg && !(i is Item.Act && (i.a.kind == Kind.INCOMING || i.a.kind == Kind.REC))
@@ -194,7 +193,6 @@ class IslandController(
         val incoming = items.firstOrNull { it is Item.Act && it.a.kind == Kind.INCOMING }
         val al = alert
         val exp = items.firstOrNull { it.key == expandedKey }
-        syncViz()
 
         val key: String
         val build: () -> Content
@@ -208,7 +206,6 @@ class IslandController(
                 key = Contents.compactKey(items[0]) + if (env.bubble) ":b" else ""
                 build = { Contents.compact(env, items[0], key) }
             }
-            (locked || unlocking) && prefs.on("unlock") -> { key = "lock"; build = { Contents.locked(env) } }
             else -> { key = "idle"; build = { Contents.idle(env) } }
         }
 
@@ -286,7 +283,6 @@ class IslandController(
             is Alert.Charging, is Alert.LowBattery -> "battery"
             is Alert.Ringer -> "ringer"
             is Alert.Headphones -> "headphones"
-            is Alert.Unlock -> "unlock"
             is Alert.Alarm -> "alarm"
             is Alert.Dnd, is Alert.Torch -> "quick"
             is Alert.Done -> if (a.app == ReplyActivity.SENT) "reply" else "downloads"
@@ -302,8 +298,6 @@ class IslandController(
         }
         // Con el panel abierto, los cambios que haces desde él no lo cierran.
         if (quick && (a is Alert.Ringer || a is Alert.Dnd || a is Alert.Torch)) { poke(); render(); return }
-        // El candado no tapa un aviso más importante que ya se esté viendo.
-        if (a is Alert.Unlock && (alert != null || items().any { it is Item.Act && it.a.kind == Kind.INCOMING })) return
         expandedKey = null
         quick = false
         alert = a
@@ -311,7 +305,6 @@ class IslandController(
         main.removeCallbacks(endAlert)
         main.postDelayed(endAlert, when (a) {
             is Alert.Notif -> prefs.notifSeconds * 1000L
-            is Alert.Unlock -> 1100L
             is Alert.Alarm -> 4500L
             is Alert.Charging -> 3200L
             else -> 2600L
@@ -326,33 +319,7 @@ class IslandController(
         }
     }
 
-    /** Pantalla bloqueada: candado cerrado; al desbloquear se abre (como Face ID). */
-    private var locked = false
-    /** El candado que ya se ve se abre ahí mismo (sin cambiar de vista), en cuanto se reconoce la huella o la cara. */
-    private var unlocking = false
-    private val endUnlock = Runnable { unlocking = false; render() }
-    private fun lockView(): LockView? = (current?.takeIf { it.key == "lock" }?.view as? android.view.ViewGroup)?.let { g ->
-        (0 until g.childCount).map { g.getChildAt(it) }.firstOrNull { it is LockView } as? LockView
-    }
-
-    /** Pantalla encendida/apagada con el teléfono bloqueado: el candado empieza (o deja) la transición. */
-    fun setScreen(on: Boolean) {
-        if (!locked) return
-        if (on) lockView()?.anticipate() else lockView()?.relax()
-    }
-
-    fun setLocked(l: Boolean) {
-        if (l == locked) return
-        locked = l
-        main.removeCallbacks(endUnlock)
-        if (l) { unlocking = false; render(); return }
-        val lock = lockView()
-        if (lock != null) {
-            unlocking = true
-            lock.play()
-            main.postDelayed(endUnlock, 800)
-        } else showAlert(Alert.Unlock)
-    }
+    private fun isLocked() = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
 
     private fun closePanel() { quick = false; render() }
 
@@ -434,13 +401,6 @@ class IslandController(
             ctx.startActivity(Intent(ctx, ReplyActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
         }
-    }
-
-    /** Ecualizador real: solo escucha mientras suena música y lo tienes activado (con permiso). */
-    private fun syncViz() {
-        val want = prefs.on("visualizer") && IslandState.media?.playing == true &&
-            ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (want && !AudioViz.active) AudioViz.start() else if (!want && AudioViz.active) AudioViz.stop()
     }
 
     private fun open(pi: PendingIntent?, pkg: String?) {

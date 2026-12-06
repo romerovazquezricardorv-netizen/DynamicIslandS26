@@ -204,7 +204,8 @@ class IslandNotificationService : NotificationListenerService() {
             // Pedidos y viajes (Uber, Rappi, DiDi…), marcadores y "Live Updates" de Android 16.
             isLive(sbn) -> Kind.LIVE
             // Descargas / subidas / instalaciones con barra de progreso (Play Store, Chrome, Drive…).
-            ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 && !ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE) -> Kind.PROGRESS
+            ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 && !ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE) &&
+                isTransfer(sbn.packageName, "$rawTitle $rawText") -> Kind.PROGRESS
             else -> return null
         }
         val person = ex.person("android.callPerson")?.name?.toString()
@@ -300,6 +301,17 @@ class IslandNotificationService : NotificationListenerService() {
         return false
     }
 
+    /**
+     * Solo descargas, instalaciones y envíos de archivos (tiendas, navegadores, Quick Share,
+     * Bluetooth, gestores de archivos). Las barras de redes sociales (Instagram subiendo una
+     * foto, etc.) no cuentan.
+     */
+    private fun isTransfer(pkg: String, text: String): Boolean {
+        if (pkg.startsWithAny(SOCIAL_PKGS)) return false
+        if (pkg.startsWithAny(TRANSFER_PKGS)) return true
+        return TRANSFER_WORDS.containsMatchIn(text.lowercase())
+    }
+
     /** Grabadora de pantalla (Samsung y otras): se muestra como punto rojo + tiempo, igual que en iPhone. */
     private fun isRecorder(sbn: StatusBarNotification): Boolean {
         val p = sbn.packageName.lowercase()
@@ -324,6 +336,20 @@ class IslandNotificationService : NotificationListenerService() {
             runCatching { s.requestInterruptionFilter(if (on) INTERRUPTION_FILTER_ALL else INTERRUPTION_FILTER_PRIORITY) }
             return true
         }
+
+        private val TRANSFER_PKGS = listOf(
+            "com.android.vending", "com.sec.android.app.samsungapps", "com.android.providers.downloads",
+            "com.android.chrome", "com.sec.android.app.sbrowser", "org.mozilla.", "com.opera.", "com.microsoft.emmx", "com.brave.",
+            "com.samsung.android.app.sharelive", "com.samsung.android.privateshare", "com.google.android.gms",
+            "com.android.bluetooth", "com.samsung.android.bluetooth", "com.sec.android.app.myfiles",
+            "com.google.android.apps.nbu.files", "com.google.android.apps.docs", "com.sec.android.easyMover",
+            "com.android.packageinstaller", "com.google.android.packageinstaller", "com.samsung.android.scloud",
+        )
+        private val SOCIAL_PKGS = listOf(
+            "com.instagram.", "com.facebook.", "com.zhiliaoapp.musically", "com.ss.android.ugc", "com.snapchat.",
+            "com.twitter.", "com.whatsapp", "org.telegram.", "com.pinterest", "com.threads", "com.reddit.",
+        )
+        private val TRANSFER_WORDS = Regex("descarg|download|instal|transfer|enviando archivo|recibiendo archivo|sending file|receiving file")
 
         private val ANSWER = Regex("answer|contestar|responder|aceptar|atender")
         private val DECLINE = Regex("decline|rechazar|colgar|finalizar|terminar|end|hang")

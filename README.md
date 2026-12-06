@@ -29,15 +29,13 @@ Si hay dos actividades a la vez (p. ej. música + temporizador), la segunda se s
 ## Extras
 - Responder mensajes desde la isla (WhatsApp, Instagram, Telegram… si ofrecen "Responder")
 - Botones de silenciar micrófono y altavoz en llamadas
-- Ecualizador que se mueve con la música real (permiso de micrófono; no graba)
-- Letras sincronizadas en el reproductor (lrclib.net; solo se envía título, artista y duración)
-- Anillo de progreso para descargas y "Listo ✓" al terminar
+- Anillo de progreso solo para descargas, instalaciones y envíos de archivos, y "Listo ✓" al terminar
+- Los mensajes salen flotando de la isla y vuelven a ella
 - Animación de carga estilo iPhone y próxima alarma al cargar de noche
-- Candado que se abre al desbloquear
 
 ## Permisos
-Notificaciones y accesibilidad (para dibujar la isla), vibración, internet (solo letras),
-micrófono (solo ecualizador, opcional) y ajustes de audio (botones de llamada).
+Notificaciones y accesibilidad (para dibujar la isla), vibración y ajustes de audio
+(botones de llamada). Sin internet ni micrófono.
 
 ## Gestos
 - **Tocar**: abre la app · **Mantener**: expande · **Deslizar arriba**: cierra

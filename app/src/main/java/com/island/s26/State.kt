@@ -69,7 +69,6 @@ sealed class Alert {
         /** Acción "Responder" de la notificación (WhatsApp, Instagram…), si tiene. */
         val reply: android.app.Notification.Action? = null,
     ) : Alert()
-    object Unlock : Alert()
     data class Alarm(val time: String, val inText: String) : Alert()
     data class Dnd(val on: Boolean) : Alert()
     data class Torch(val on: Boolean) : Alert()

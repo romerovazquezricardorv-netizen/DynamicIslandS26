@@ -236,14 +236,18 @@ class RingView(ctx: Context) : View(ctx) {
 /** Candado que se abre (al desbloquear el teléfono), como Face ID. */
 class LockView(ctx: Context) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    var opened = false
+        private set
     private var open = 0f
     private var glow = 0f
     var color = Color.WHITE
 
     fun play() {
+        if (opened) return
+        opened = true
         android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 900; startDelay = 120
-            interpolator = android.view.animation.PathInterpolator(0.3f, 0f, 0.1f, 1f)
+            duration = 520
+            interpolator = android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
             addUpdateListener {
                 val f = it.animatedValue as Float
                 open = f

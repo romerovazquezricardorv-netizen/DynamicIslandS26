@@ -568,7 +568,7 @@ object Contents {
     private fun unlock(e: Env, key: String): Content {
         val m = M(e)
         val lock = LockView(e.ctx)
-        lock.post { lock.play() }
+        lock.play()
         return frame(e, key, lock, m.lead, m.lead, View(e.ctx), m.lead, m.lead) {}
     }
 

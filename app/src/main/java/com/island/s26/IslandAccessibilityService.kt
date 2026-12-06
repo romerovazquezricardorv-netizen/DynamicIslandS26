@@ -89,8 +89,11 @@ class IslandAccessibilityService : AccessibilityService(), IslandController.Host
     private val lockPoll = object : Runnable {
         override fun run() {
             val km = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
-            if (!km.isKeyguardLocked) { unlocked(); return }
-            if (SystemClock.elapsedRealtime() < pollUntil) main.postDelayed(this, 200)
+            // isDeviceLocked cambia en cuanto la huella o la cara se reconocen, antes de que
+            // termine la animación de Samsung: así el candado se abre a la vez.
+            if (!km.isDeviceLocked || !km.isKeyguardLocked) { unlocked(); return }
+            val now = SystemClock.elapsedRealtime()
+            if (now < pollUntil) main.postDelayed(this, if (pollUntil - now > 110_000) 40L else 150L)
         }
     }
 

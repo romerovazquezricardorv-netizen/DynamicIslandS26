@@ -208,7 +208,7 @@ class IslandController(
                 key = Contents.compactKey(items[0]) + if (env.bubble) ":b" else ""
                 build = { Contents.compact(env, items[0], key) }
             }
-            locked && prefs.on("unlock") -> { key = "lock"; build = { Contents.locked(env) } }
+            (locked || unlocking) && prefs.on("unlock") -> { key = "lock"; build = { Contents.locked(env) } }
             else -> { key = "idle"; build = { Contents.idle(env) } }
         }
 
@@ -311,7 +311,7 @@ class IslandController(
         main.removeCallbacks(endAlert)
         main.postDelayed(endAlert, when (a) {
             is Alert.Notif -> prefs.notifSeconds * 1000L
-            is Alert.Unlock -> 1500L
+            is Alert.Unlock -> 1100L
             is Alert.Alarm -> 4500L
             is Alert.Charging -> 3200L
             else -> 2600L
@@ -328,10 +328,22 @@ class IslandController(
 
     /** Pantalla bloqueada: candado cerrado; al desbloquear se abre (como Face ID). */
     private var locked = false
+    /** El candado que ya se ve se abre ahí mismo (sin cambiar de vista), en cuanto se reconoce la huella o la cara. */
+    private var unlocking = false
+    private val endUnlock = Runnable { unlocking = false; render() }
     fun setLocked(l: Boolean) {
         if (l == locked) return
         locked = l
-        if (!l) showAlert(Alert.Unlock) else render()
+        main.removeCallbacks(endUnlock)
+        if (l) { unlocking = false; render(); return }
+        val lock = (current?.takeIf { it.key == "lock" }?.view as? android.view.ViewGroup)?.let { g ->
+            (0 until g.childCount).map { g.getChildAt(it) }.firstOrNull { it is LockView } as? LockView
+        }
+        if (lock != null) {
+            unlocking = true
+            lock.play()
+            main.postDelayed(endUnlock, 800)
+        } else showAlert(Alert.Unlock)
     }
 
     private fun closePanel() { quick = false; render() }
